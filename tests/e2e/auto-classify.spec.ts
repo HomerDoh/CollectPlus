@@ -257,7 +257,7 @@ test.describe('CollectPlus 前置手动指定文件夹与本地高准确率自�
         },
       });
 
-      // 6. Popup 前置选择目标文件夹下拉可见且包含全部已建目录
+      // 6. Popup 改版验证：域名就绪态、「保存到」无图标标签、自动分类实时预览、纯用户文件夹列表、无统计卡片、已收藏显示「取消收藏」
       const popupPage = await context.newPage();
       await popupPage.addInitScript(() => {
         const origQuery = chrome.tabs.query.bind(chrome.tabs);
@@ -276,11 +276,38 @@ test.describe('CollectPlus 前置手动指定文件夹与本地高准确率自�
         }) as typeof chrome.tabs.query;
       });
       await popupPage.goto(extensionUrl('popup.html'));
+      await expect(popupPage.getByTestId('popup-ready-status')).toHaveText(
+        '已就绪：douyin.com',
+        { timeout: 10_000 },
+      );
+
+      const folderLabel = popupPage.locator('label[for="popup-folder-select"]');
+      await expect(folderLabel).toHaveText('保存到');
+      await expect(folderLabel.locator('svg')).toHaveCount(0);
+
       const popupFolderSelect = popupPage.getByTestId('popup-folder-select');
       await expect(popupFolderSelect).toBeVisible({ timeout: 10_000 });
       await expect(popupFolderSelect).toHaveValue('__auto__');
+
+      // 等待异步自动分类探测完成后校验第一项与纯用户文件夹列表
+      await expect
+        .poll(
+          async () =>
+            popupFolderSelect.locator('option').allTextContents(),
+          { timeout: 10_000 },
+        )
+        .toEqual(['自动分类(摄影)', '摄影', '抽象灵感', '前端']);
+
       await popupFolderSelect.selectOption(photoFolderId);
       await expect(popupFolderSelect).toHaveValue(photoFolderId);
+
+      // 已收藏内容：主按钮合并为单一无图标「取消收藏」按钮
+      const primaryBtn = popupPage.getByTestId('popup-primary-action-btn');
+      await expect(primaryBtn).toHaveText('取消收藏', { timeout: 10_000 });
+      await expect(primaryBtn.locator('svg')).toHaveCount(0);
+      await expect(popupPage.getByText('总收藏', { exact: true })).toHaveCount(0);
+      await expect(popupPage.getByText('待同步', { exact: true })).toHaveCount(0);
+      await expect(popupPage.getByText('下载中', { exact: true })).toHaveCount(0);
 
       // 7. 设置页「未手动指定文件夹时的归类方式」默认选中智能自动分类，切换后持久化
       await sidebar.getByRole('button', { name: '设置', exact: true }).click();

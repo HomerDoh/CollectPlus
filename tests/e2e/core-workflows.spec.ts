@@ -56,17 +56,24 @@ test.describe('CollectPlus 核心基本功能全量 E2E 验证', () => {
       await douyinPage.locator('button.cp-fab-btn').click();
       await expect(douyinPage.locator('.cp-toast-card')).toHaveCount(0);
 
-      // 打开 Popup 轮询等待后台静默下载完成并验证统计卡（总收藏 1 / 待同步 1 / 下载中 0）
+      // 打开 Popup 轮询等待后台静默下载完成并验证不再展示旧统计窗口（总收藏 / 待同步 / 下载中）
       const popupPage = await context.newPage();
+      await popupPage.goto(extensionUrl('popup.html'));
       await expect
         .poll(
           async () => {
-            await popupPage.goto(extensionUrl('popup.html'));
-            const statValues = popupPage.locator('section.grid span.text-lg');
-            const total = await statValues.nth(0).textContent();
-            const pending = await statValues.nth(1).textContent();
-            const active = await statValues.nth(2).textContent();
-            return `${total}:${pending}:${active}`;
+            const res = await popupPage.evaluate(async () => {
+              return chrome.runtime.sendMessage({
+                target: 'background',
+                type: 'GET_STATUS_SUMMARY',
+              });
+            });
+            if (!res?.ok) {
+              return 'err';
+            }
+            const pending =
+              Number(res.stagedCount ?? 0) + Number(res.metaDirtyCount ?? 0);
+            return `${res.totalItems}:${pending}:${res.activeTaskCount}`;
           },
           { timeout: 20_000 },
         )
@@ -75,6 +82,9 @@ test.describe('CollectPlus 核心基本功能全量 E2E 验证', () => {
       await expect(
         popupPage.getByRole('heading', { name: 'CollectPlus' }),
       ).toBeVisible();
+      await expect(popupPage.getByText('总收藏', { exact: true })).toHaveCount(0);
+      await expect(popupPage.getByText('待同步', { exact: true })).toHaveCount(0);
+      await expect(popupPage.getByText('下载中', { exact: true })).toHaveCount(0);
 
       // 点击「打开 CollectPlus 全屏管理台」验证正常拉起 library.html 且仅存在 1 条记录
       const newPagePromise = context.waitForEvent('page');
@@ -656,17 +666,24 @@ test.describe('CollectPlus 核心基本功能全量 E2E 验证', () => {
       await douyinPage.locator('button.cp-fab-btn').click();
       await expect(douyinPage.locator('.cp-toast-card')).toHaveCount(0);
 
-      // 3. 不打开管理台，通过 Popup 轮询确认自动落盘完成（总收藏 1 / 待同步 0 / 下载中 0）
+      // 3. 不打开管理台，通过 Background 状态摘要轮询确认自动落盘完成（总收藏 1 / 待同步 0 / 下载中 0）
       const popupPage = await context.newPage();
+      await popupPage.goto(extensionUrl('popup.html'));
       await expect
         .poll(
           async () => {
-            await popupPage.goto(extensionUrl('popup.html'));
-            const statValues = popupPage.locator('section.grid span.text-lg');
-            const total = await statValues.nth(0).textContent();
-            const pending = await statValues.nth(1).textContent();
-            const active = await statValues.nth(2).textContent();
-            return `${total}:${pending}:${active}`;
+            const res = await popupPage.evaluate(async () => {
+              return chrome.runtime.sendMessage({
+                target: 'background',
+                type: 'GET_STATUS_SUMMARY',
+              });
+            });
+            if (!res?.ok) {
+              return 'err';
+            }
+            const pending =
+              Number(res.stagedCount ?? 0) + Number(res.metaDirtyCount ?? 0);
+            return `${res.totalItems}:${pending}:${res.activeTaskCount}`;
           },
           { timeout: 20_000 },
         )

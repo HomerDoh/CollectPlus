@@ -5,6 +5,7 @@ import {
   MOCK_BILI_FAV_TITLE_2,
   MOCK_BILI_TITLE,
 } from './fixtures/bilibili-mock.ts';
+import { bindMockLocalVault } from './fixtures/vault-helper.ts';
 
 test.describe('CollectPlus Bilibili 独立收藏插件全链路 E2E 验证', () => {
   test('悬浮按钮采集 B站 DASH 视频 -> Mediabunny 无损混流 -> 管理台离线播放与评论查看', async ({
@@ -135,6 +136,7 @@ test.describe('CollectPlus Bilibili 独立收藏插件全链路 E2E 验证', () 
       loggedInUser: { mid: 556677, uname: 'B站登录用户' },
     });
     try {
+      await bindMockLocalVault(context, extensionUrl);
       const biliPage = await context.newPage();
       await biliPage.goto(`https://www.bilibili.com/video/${MOCK_BILI_BVID}`, {
         waitUntil: 'domcontentloaded',

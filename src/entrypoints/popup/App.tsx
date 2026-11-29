@@ -1,22 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookmarkPlus,
   CheckCircle2,
-  Clock,
-  CloudOff,
-  Download,
   ExternalLink,
-  Folder,
   FolderOpen,
-  FolderSync,
-  Heart,
-  Layers,
   Loader2,
   Pin,
-  Sparkles,
 } from 'lucide-react';
-import { getAdapterById, getAllSiteAdapters } from '@/adapters/registry.ts';
+import { getAllSiteAdapters } from '@/adapters/registry.ts';
 import { flattenFolderOptions } from '@/components/folder-options.ts';
 import {
   i18n,
@@ -28,30 +20,10 @@ import { sendToBackground } from '@/types/messages.ts';
 import {
   PIN_HINT_PENDING_KEY,
   VAULT_SETUP_POPUP_MUTED_KEY,
-  type AutoSyncExclusionReason,
   type FolderNode,
   type PlatformId,
 } from '@/types/schema.ts';
 import { getErrorMessage } from '../library/utils/format.ts';
-
-const POPUP_SKIP_REASON_KEYS: readonly AutoSyncExclusionReason[] = [
-  'support_author',
-  'watch_later',
-  'skip_local_save',
-];
-
-function getPopupSkipReasonLabel(reason: AutoSyncExclusionReason): string {
-  switch (reason) {
-    case 'support_author':
-      return i18n.t('format.exclusion.supportAuthorShort');
-    case 'watch_later':
-      return i18n.t('format.exclusion.watchLaterShort');
-    case 'skip_local_save':
-      return i18n.t('format.exclusion.skipLocalSaveShort');
-    default:
-      return i18n.t('format.exclusion.skipLocalSaveShort');
-  }
-}
 
 interface PopupSummary {
   supportedPlatform: PlatformId | null;
@@ -64,31 +36,32 @@ interface PopupSummary {
   hasVaultDirectory: boolean;
 }
 
+interface ActiveTabContext {
+  isCollected: boolean;
+  collectedItemId: string | null;
+  predictedFolderId: string | null;
+  predictedFolderName: string | null;
+}
+
+const EMPTY_TAB_CONTEXT: ActiveTabContext = {
+  isCollected: false,
+  collectedItemId: null,
+  predictedFolderId: null,
+  predictedFolderName: null,
+};
+
 type CaptureFeedback =
   | { state: 'idle' }
-  | { state: 'loading' }
+  | { state: 'loading'; action: 'collect' | 'uncollect' }
   | { state: 'success'; message: string }
   | { state: 'error'; message: string };
 
 function getPlatformReadyText(summary: PopupSummary): string {
-  if (summary.captureMode === 'universal' || summary.supportedPlatform === 'web') {
-    return i18n.t('popup.universalReady', {
-      host: summary.siteHost ?? i18n.t('platform.web'),
-    });
-  }
-  const platform = summary.supportedPlatform;
-  if (!platform) {
+  const host = summary.siteHost ?? summary.supportedPlatform ?? '';
+  if (!host) {
     return '';
   }
-  const key = `popup.platformReady.${platform}`;
-  const translated = translateOptionalKey(key);
-  if (translated) {
-    return translated;
-  }
-  const adapter = getAdapterById(platform);
-  return i18n.t('popup.platformReadyGeneric', {
-    platform: adapter?.displayName ?? platform,
-  });
+  return i18n.t('popup.readyWithHost', { host });
 }
 
 export default function App() {
@@ -96,6 +69,8 @@ export default function App() {
   useTheme();
   const [activeTabId, setActiveTabId] = useState<number | undefined>(undefined);
   const [summary, setSummary] = useState<PopupSummary | null>(null);
+  const [tabContext, setTabContext] =
+    useState<ActiveTabContext>(EMPTY_TAB_CONTEXT);
   const [loadingSummary, setLoadingSummary] = useState<boolean>(true);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [showPinHint, setShowPinHint] = useState<boolean>(false);
@@ -103,17 +78,15 @@ export default function App() {
   const [captureFeedback, setCaptureFeedback] = useState<CaptureFeedback>({
     state: 'idle',
   });
-  const [skipPanelOpen, setSkipPanelOpen] = useState<boolean>(false);
-  const [skipDetail, setSkipDetail] = useState<string>('');
-  const [skipSubmitting, setSkipSubmitting] = useState<boolean>(false);
   const [folders, setFolders] = useState<FolderNode[]>([]);
-  const [autoClassifyEnabled, setAutoClassifyEnabled] = useState<boolean>(true);
   const [selectedFolderValue, setSelectedFolderValue] =
     useState<string>('__auto__');
+  const loadSeqRef = useRef(0);
 
   const folderOptions = useMemo(() => flattenFolderOptions(folders), [folders]);
 
   const loadStatus = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoadingSummary(true);
     setSummaryError(null);
     try {
@@ -121,8 +94,21 @@ export default function App() {
         active: true,
         currentWindow: true,
       });
+      if (seq !== loadSeqRef.current) {
+        return;
+      }
+
       const activeTab = tabs[0];
       setActiveTabId(activeTab?.id);
+
+      const inspectPromise =
+        activeTab?.id !== undefined
+          ? sendToBackground({
+              target: 'background',
+              type: 'INSPECT_ACTIVE_TAB_CONTEXT',
+              tabId: activeTab.id,
+            }).catch(() => null)
+          : Promise.resolve(null);
 
       const [response, foldersRes] = await Promise.all([
         sendToBackground({
@@ -136,11 +122,14 @@ export default function App() {
         }).catch(() => null),
       ]);
 
+      if (seq !== loadSeqRef.current) {
+        return;
+      }
+
       if (foldersRes && foldersRes.ok) {
         setFolders(foldersRes.folders);
-        setAutoClassifyEnabled(foldersRes.autoClassifyEnabled);
         setSelectedFolderValue((prev) => {
-          if (prev === '__auto__' || prev === '__uncategorized__') {
+          if (prev === '__auto__') {
             return prev;
           }
           return foldersRes.folders.some((f) => f.id === prev)
@@ -151,6 +140,7 @@ export default function App() {
 
       if (!response.ok) {
         setSummaryError(response.error);
+        setTabContext(EMPTY_TAB_CONTEXT);
         return;
       }
 
@@ -164,10 +154,36 @@ export default function App() {
         activeTaskCount: response.activeTaskCount,
         hasVaultDirectory: response.hasVaultDirectory,
       });
-    } catch (error) {
-      setSummaryError(getErrorMessage(error));
-    } finally {
       setLoadingSummary(false);
+
+      if (!response.supportedPlatform) {
+        setTabContext(EMPTY_TAB_CONTEXT);
+        return;
+      }
+
+      const inspectRes = await inspectPromise;
+      if (seq !== loadSeqRef.current) {
+        return;
+      }
+
+      if (inspectRes && inspectRes.ok) {
+        setTabContext({
+          isCollected: inspectRes.isCollected,
+          collectedItemId: inspectRes.collectedItemId,
+          predictedFolderId: inspectRes.predictedFolderId,
+          predictedFolderName: inspectRes.predictedFolderName,
+        });
+      } else {
+        setTabContext(EMPTY_TAB_CONTEXT);
+      }
+    } catch (error) {
+      if (seq === loadSeqRef.current) {
+        setSummaryError(getErrorMessage(error));
+      }
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingSummary(false);
+      }
     }
   }, []);
 
@@ -267,14 +283,10 @@ export default function App() {
   };
 
   const handleTriggerCapture = async () => {
-    setCaptureFeedback({ state: 'loading' });
+    setCaptureFeedback({ state: 'loading', action: 'collect' });
     try {
       const explicitFolderId =
-        selectedFolderValue === '__auto__'
-          ? undefined
-          : selectedFolderValue === '__uncategorized__'
-            ? null
-            : selectedFolderValue;
+        selectedFolderValue === '__auto__' ? undefined : selectedFolderValue;
       const response = await sendToBackground({
         target: 'background',
         type: 'TRIGGER_ACTIVE_TAB_CAPTURE',
@@ -296,7 +308,7 @@ export default function App() {
         state: 'success',
         message: i18n.t('popup.captureTriggered'),
       });
-      void loadStatus();
+      await loadStatus();
     } catch (error) {
       setCaptureFeedback({
         state: 'error',
@@ -305,22 +317,16 @@ export default function App() {
     }
   };
 
-  const handleSkipLocalPersistence = async (
-    reason: AutoSyncExclusionReason,
-    reasonLabel: string,
-  ) => {
-    setSkipSubmitting(true);
-    setCaptureFeedback({ state: 'idle' });
+  const handleUncollectCurrent = async () => {
+    if (!tabContext.collectedItemId) {
+      return;
+    }
+    setCaptureFeedback({ state: 'loading', action: 'uncollect' });
     try {
-      const trimmedDetail = skipDetail.trim();
       const response = await sendToBackground({
         target: 'background',
-        type: 'TRIGGER_ACTIVE_TAB_CAPTURE',
-        ...(activeTabId !== undefined ? { tabId: activeTabId } : {}),
-        autoSyncExclusion: {
-          reason,
-          ...(trimmedDetail ? { detail: trimmedDetail } : {}),
-        },
+        type: 'UNCOLLECT_ITEM_BY_ID',
+        itemId: tabContext.collectedItemId,
       });
 
       if (!response.ok) {
@@ -331,22 +337,29 @@ export default function App() {
         return;
       }
 
-      setSkipPanelOpen(false);
-      setSkipDetail('');
+      setTabContext((prev) => ({
+        ...prev,
+        isCollected: false,
+        collectedItemId: null,
+      }));
       setCaptureFeedback({
         state: 'success',
-        message: i18n.t('popup.skipPersistenceSuccess', {
-          reason: reasonLabel,
-        }),
+        message: i18n.t('popup.uncollectSuccess'),
       });
-      void loadStatus();
+      await loadStatus();
     } catch (error) {
       setCaptureFeedback({
         state: 'error',
         message: getErrorMessage(error),
       });
-    } finally {
-      setSkipSubmitting(false);
+    }
+  };
+
+  const handlePrimaryAction = () => {
+    if (tabContext.isCollected && tabContext.collectedItemId) {
+      void handleUncollectCurrent();
+    } else {
+      void handleTriggerCapture();
     }
   };
 
@@ -371,6 +384,16 @@ export default function App() {
   const pendingSyncCount = summary
     ? summary.stagedCount + summary.metaDirtyCount
     : 0;
+  const isActionBusy = captureFeedback.state === 'loading';
+  const isCollected = tabContext.isCollected && Boolean(tabContext.collectedItemId);
+
+  const primaryActionLabel = isActionBusy
+    ? captureFeedback.action === 'uncollect'
+      ? i18n.t('popup.uncollecting')
+      : i18n.t('popup.capturing')
+    : isCollected
+      ? i18n.t('popup.uncollectCurrent')
+      : i18n.t('popup.captureCurrentWithShortcut');
 
   return (
     <main className="flex w-[350px] flex-col gap-3 bg-[var(--cp-canvas)] p-3.5 text-[var(--cp-text)]">
@@ -479,7 +502,10 @@ export default function App() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
                 <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
               </span>
-              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              <p
+                data-testid="popup-ready-status"
+                className="truncate text-xs font-medium text-emerald-700 dark:text-emerald-300"
+              >
                 {getPlatformReadyText(summary)}
               </p>
             </div>
@@ -487,32 +513,28 @@ export default function App() {
             <div className="flex items-center gap-2">
               <label
                 htmlFor="popup-folder-select"
-                className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[var(--cp-text-secondary)]"
+                className="shrink-0 text-[11px] font-medium text-[var(--cp-text-secondary)]"
               >
-                <Folder className="h-3.5 w-3.5 text-[var(--cp-text-muted)]" />
-                <span>{i18n.t('popup.targetFolderLabel')}</span>
+                {i18n.t('popup.targetFolderLabel')}
               </label>
               <select
                 id="popup-folder-select"
                 data-testid="popup-folder-select"
                 value={selectedFolderValue}
                 onChange={(e) => setSelectedFolderValue(e.target.value)}
-                disabled={captureFeedback.state === 'loading' || skipSubmitting}
+                disabled={isActionBusy}
                 className="min-w-0 flex-1 rounded border border-[var(--cp-border)] bg-[var(--cp-canvas)] px-2 py-1 text-[11px] font-medium text-[var(--cp-text)] transition hover:border-[var(--cp-border-strong)] focus:border-[var(--cp-accent)] focus:outline-none"
               >
                 <option value="__auto__">
-                  {autoClassifyEnabled
-                    ? i18n.t('popup.targetFolderAutoOption')
-                    : i18n.t('popup.targetFolderDefaultOption')}
-                </option>
-                <option value="__uncategorized__">
-                  {i18n.t('popup.targetFolderUncategorizedOption')}
+                  {tabContext.predictedFolderName
+                    ? i18n.t('popup.targetFolderAutoPredicted', {
+                        folder: tabContext.predictedFolderName,
+                      })
+                    : i18n.t('popup.targetFolderAutoUncategorized')}
                 </option>
                 {folderOptions.map((opt) => (
                   <option key={opt.id} value={opt.id}>
-                    {i18n.t('popup.targetFolderManualPrefix', {
-                      name: opt.label,
-                    })}
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -520,89 +542,17 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => void handleTriggerCapture()}
-              disabled={captureFeedback.state === 'loading' || skipSubmitting}
-              className="flex w-full items-center justify-center gap-2 rounded bg-[var(--cp-accent)] px-3.5 py-2.5 text-xs font-semibold text-[var(--cp-on-accent)] transition hover:bg-[var(--cp-accent-hover)] disabled:cursor-not-allowed disabled:opacity-65"
+              data-testid="popup-primary-action-btn"
+              onClick={handlePrimaryAction}
+              disabled={isActionBusy}
+              className={
+                isCollected
+                  ? 'flex w-full items-center justify-center rounded border border-[var(--cp-border-strong)] bg-[var(--cp-canvas)] px-3.5 py-2.5 text-xs font-semibold text-[var(--cp-text)] transition hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-65 dark:hover:border-rose-700 dark:hover:bg-rose-950/60 dark:hover:text-rose-300'
+                  : 'flex w-full items-center justify-center rounded bg-[var(--cp-accent)] px-3.5 py-2.5 text-xs font-semibold text-[var(--cp-on-accent)] transition hover:bg-[var(--cp-accent-hover)] disabled:cursor-not-allowed disabled:opacity-65'
+              }
             >
-              {captureFeedback.state === 'loading' ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>{i18n.t('popup.capturing')}</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4" />
-                  <span>{i18n.t('popup.captureCurrentWithShortcut')}</span>
-                </>
-              )}
+              <span>{primaryActionLabel}</span>
             </button>
-
-            <button
-              type="button"
-              data-testid="popup-skip-persistence-btn"
-              onClick={() => setSkipPanelOpen((prev) => !prev)}
-              disabled={captureFeedback.state === 'loading' || skipSubmitting}
-              aria-expanded={skipPanelOpen}
-              className="flex w-full items-center justify-center gap-1.5 rounded border border-[var(--cp-border)] bg-[var(--cp-canvas)] px-3 py-2 text-xs font-semibold text-[var(--cp-text-secondary)] transition hover:border-[var(--cp-border-strong)] hover:text-[var(--cp-text)] disabled:cursor-not-allowed disabled:opacity-65"
-            >
-              {skipSubmitting ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--cp-text-muted)]" />
-                  <span>{i18n.t('popup.skipPersistenceSubmitting')}</span>
-                </>
-              ) : (
-                <>
-                  <CloudOff className="h-3.5 w-3.5 text-[var(--cp-text-muted)]" />
-                  <span>{i18n.t('popup.skipPersistenceBtn')}</span>
-                </>
-              )}
-            </button>
-
-            {skipPanelOpen && (
-              <div
-                data-testid="popup-skip-persistence-panel"
-                className="flex flex-col gap-2 rounded border border-[var(--cp-border)] bg-[var(--cp-canvas)] p-2.5"
-              >
-                <p className="text-[11px] leading-snug text-[var(--cp-text-secondary)]">
-                  {i18n.t('popup.skipPersistenceHint')}
-                </p>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {POPUP_SKIP_REASON_KEYS.map((reason) => {
-                    const label = getPopupSkipReasonLabel(reason);
-                    return (
-                      <button
-                        key={reason}
-                        type="button"
-                        data-testid={`popup-skip-reason-${reason.replaceAll('_', '-')}`}
-                        disabled={skipSubmitting}
-                        onClick={() =>
-                          void handleSkipLocalPersistence(reason, label)
-                        }
-                        className="inline-flex items-center justify-center gap-1 rounded border border-[var(--cp-border)] bg-[var(--cp-surface)] px-2 py-1.5 text-[11px] font-semibold text-[var(--cp-text-secondary)] transition hover:border-[var(--cp-accent)] hover:bg-[var(--cp-active)] hover:text-[var(--cp-text-active)] disabled:opacity-60"
-                      >
-                        {reason === 'support_author' ? (
-                          <Heart className="h-3 w-3 text-pink-500" />
-                        ) : reason === 'watch_later' ? (
-                          <Clock className="h-3 w-3 text-sky-500" />
-                        ) : (
-                          <CloudOff className="h-3 w-3 text-[var(--cp-accent)]" />
-                        )}
-                        <span>{label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <input
-                  type="text"
-                  data-testid="popup-skip-detail-input"
-                  value={skipDetail}
-                  onChange={(e) => setSkipDetail(e.target.value)}
-                  placeholder={i18n.t('popup.skipPersistenceDetailPlaceholder')}
-                  maxLength={120}
-                  className="w-full rounded border border-[var(--cp-border)] bg-[var(--cp-surface)] px-2.5 py-1.5 text-[11px] text-[var(--cp-text)] placeholder:text-[var(--cp-text-muted)] focus:border-[var(--cp-accent)] focus:outline-none"
-                />
-              </div>
-            )}
 
             {captureFeedback.state === 'success' && (
               <div className="flex items-center gap-1.5 rounded bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
@@ -651,75 +601,6 @@ export default function App() {
             </div>
           </div>
         )}
-      </section>
-
-      {/* 3 列统计指标卡 */}
-      <section className="grid grid-cols-3 gap-2">
-        <div className="flex flex-col gap-1 rounded border border-[var(--cp-border)] bg-[var(--cp-surface)] px-2.5 py-2.5">
-          <div className="flex items-center gap-1 text-[11px] text-[var(--cp-text-muted)]">
-            <Layers className="h-3 w-3 text-[var(--cp-accent)]" />
-            <span>{i18n.t('popup.statTotal')}</span>
-          </div>
-          <span className="text-lg font-bold tabular-nums text-[var(--cp-text)]">
-            {summary ? summary.totalItems : '-'}
-          </span>
-        </div>
-
-        <div
-          className={`flex flex-col gap-1 rounded border px-2.5 py-2.5 ${
-            pendingSyncCount > 0
-              ? 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/60'
-              : 'border-[var(--cp-border)] bg-[var(--cp-surface)]'
-          }`}
-        >
-          <div className="flex items-center gap-1 text-[11px] text-[var(--cp-text-muted)]">
-            <FolderSync
-              className={`h-3 w-3 ${
-                pendingSyncCount > 0
-                  ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-[var(--cp-text-muted)]'
-              }`}
-            />
-            <span>{i18n.t('popup.statPendingSync')}</span>
-          </div>
-          <span
-            className={`text-lg font-bold tabular-nums ${
-              pendingSyncCount > 0
-                ? 'text-amber-700 dark:text-amber-300'
-                : 'text-[var(--cp-text)]'
-            }`}
-          >
-            {summary ? pendingSyncCount : '-'}
-          </span>
-        </div>
-
-        <div
-          className={`flex flex-col gap-1 rounded border px-2.5 py-2.5 ${
-            summary && summary.activeTaskCount > 0
-              ? 'border-[var(--cp-accent)] bg-[var(--cp-active)]'
-              : 'border-[var(--cp-border)] bg-[var(--cp-surface)]'
-          }`}
-        >
-          <div className="flex items-center gap-1 text-[11px] text-[var(--cp-text-muted)]">
-            <Download
-              className={`h-3 w-3 ${
-                summary && summary.activeTaskCount > 0
-                  ? 'text-[var(--cp-accent)]'
-                  : 'text-[var(--cp-text-muted)]'
-              }`}
-            />
-            <span>{i18n.t('popup.statDownloading')}</span>
-          </div>
-          <span
-            className={`text-lg font-bold tabular-nums ${
-              summary && summary.activeTaskCount > 0
-                ? 'text-[var(--cp-text-active)]'
-                : 'text-[var(--cp-text)]'
-            }`}
-          >
-            {summary ? summary.activeTaskCount : '-'}
-          </span>
-        </div>
       </section>
 
       {/* 底部主操作 */}

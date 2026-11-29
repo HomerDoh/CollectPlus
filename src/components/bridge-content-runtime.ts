@@ -590,6 +590,9 @@ export async function createBridgeContentRuntime(
       if (!decision || !decision.ok) {
         return;
       }
+      if (currentAccount?.accountId !== account.accountId) {
+        return;
+      }
       passiveFallbackActive = decision.passiveFallbackActive;
 
       if (decision.action === 'auto_sync') {
@@ -599,12 +602,16 @@ export async function createBridgeContentRuntime(
           ...prev,
           syncPrompt: {
             platformLabel: getPlatformDisplayLabel(),
+            accountId: account.accountId,
             ...(account.accountName !== undefined
               ? { accountName: account.accountName }
               : {}),
           },
         }));
       } else {
+        updateState((prev) =>
+          prev.syncPrompt ? { ...prev, syncPrompt: null } : prev,
+        );
         driver?.onAccountSyncDecision?.(decision);
       }
     } catch (error) {
@@ -636,10 +643,10 @@ export async function createBridgeContentRuntime(
     }
   };
 
-  const handleDismissFullSync = async (): Promise<void> => {
+  const handleDismissFullSync = async (dontRemind: boolean): Promise<void> => {
     const account = currentAccount;
     updateState((prev) => ({ ...prev, syncPrompt: null }));
-    if (!account || !capabilities.fullSync) {
+    if (!dontRemind || !account || !capabilities.fullSync) {
       return;
     }
     await sendToBackground({
@@ -886,6 +893,7 @@ export async function createBridgeContentRuntime(
 
   const requestCurrentItemFromMainWorld = (
     triggerSource: CaptureTriggerSource,
+    timeoutMs = REQUEST_CURRENT_ITEM_TIMEOUT_MS,
   ): Promise<CurrentItemResponseMessage | null> => {
     requestCounter += 1;
     const requestId = `cp-${platform}-${Date.now()}-${requestCounter}`;
@@ -894,7 +902,7 @@ export async function createBridgeContentRuntime(
       const timer = setTimeout(() => {
         pendingRequests.delete(requestId);
         resolve(null);
-      }, REQUEST_CURRENT_ITEM_TIMEOUT_MS);
+      }, timeoutMs);
 
       pendingRequests.set(requestId, { resolve, timer });
       try {
@@ -914,6 +922,36 @@ export async function createBridgeContentRuntime(
         resolve(null);
       }
     });
+  };
+
+  /** 只读探测当前页面作品元数据（供 Popup 查询已收藏态与自动分类预览，不触发采集或入库） */
+  const inspectCurrentPayload = async (): Promise<CapturedPayload | null> => {
+    if (!isPageCapturable()) {
+      return null;
+    }
+
+    try {
+      if (driver) {
+        const extracted = await driver.extractCurrentItem('popup');
+        if (extracted.rawData !== null && extracted.rawData !== undefined) {
+          return adapter.normalizeRawData(extracted.rawData, 'popup');
+        }
+        return null;
+      }
+
+      const response = await requestCurrentItemFromMainWorld('popup', 2500);
+      if (
+        response &&
+        response.rawData !== null &&
+        response.rawData !== undefined
+      ) {
+        return adapter.normalizeRawData(response.rawData, 'popup');
+      }
+    } catch {
+      // 只读探测失败不影响 Popup 正常交互
+    }
+
+    return null;
   };
 
   const requestRemoteUncollectFromMainWorld = (
@@ -1347,6 +1385,18 @@ export async function createBridgeContentRuntime(
         return true;
       }
 
+      case 'CONTENT_INSPECT_CURRENT_ITEM': {
+        void inspectCurrentPayload()
+          .then((payload) => sendResponse({ ok: true, payload }))
+          .catch((error: unknown) =>
+            sendResponse({
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          );
+        return true;
+      }
+
       default:
         return false;
     }
@@ -1419,8 +1469,8 @@ export async function createBridgeContentRuntime(
     onConfirmFullSync: () => {
       void handleConfirmFullSync();
     },
-    onDismissFullSync: () => {
-      void handleDismissFullSync();
+    onDismissFullSync: (dontRemind) => {
+      void handleDismissFullSync(dontRemind);
     },
     onCancelFullSync: () => {
       handleCancelFullSync();

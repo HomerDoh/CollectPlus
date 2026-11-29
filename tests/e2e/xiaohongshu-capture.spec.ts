@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/extension.ts';
+import { bindMockLocalVaultOnLibraryPage } from './fixtures/vault-helper.ts';
 import {
   installXiaohongshuMockRoutes,
   MOCK_XHS_GALLERY_NOTE_ID,
@@ -87,10 +88,10 @@ test.describe('CollectPlus 小红书独立插件全链路 E2E 验证', () => {
     });
 
     try {
-      // 先在设置页开启「取消收藏时同步至插件」
+      // 先在设置页绑定本地同步目录并开启「取消收藏时同步至插件」
       const libraryPage = await context.newPage();
       await libraryPage.goto(extensionUrl('library.html'));
-      await libraryPage.getByRole('button', { name: '设置', exact: true }).click();
+      await bindMockLocalVaultOnLibraryPage(libraryPage);
       const uncollectSwitch = libraryPage.getByRole('switch', {
         name: '取消收藏时同步至插件',
       });
@@ -129,7 +130,7 @@ test.describe('CollectPlus 小红书独立插件全链路 E2E 验证', () => {
         .filter({ hasText: MOCK_XHS_GALLERY_TITLE });
       await expect(galleryCards).toHaveCount(2, { timeout: 15_000 });
       const galleryCard = galleryCards.first();
-      await expect(galleryCard.getByText('待同步')).toBeVisible({
+      await expect(galleryCard.getByText(/已同步|待同步/)).toBeVisible({
         timeout: 15_000,
       });
 

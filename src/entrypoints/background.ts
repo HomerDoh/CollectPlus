@@ -26,6 +26,10 @@ import {
   matchSiteAdapterByUrl,
 } from '../adapters/registry.ts';
 import {
+  buildUniversalSourceId,
+  canonicalizePageUrl,
+} from '../adapters/universal/extractor.ts';
+import {
   isUniversalCapturableUrl,
   universalWebAdapter,
 } from '../adapters/universal/parser.ts';
@@ -43,6 +47,7 @@ import {
   ensureOffscreenDocument,
   hasOffscreenDocument,
 } from '../download/offscreen-manager.ts';
+import { decideAccountSyncAction } from '../storage/account-sync-policy.ts';
 import {
   buildPlatformAccountKey,
   clampOversizedVideoThresholdMb,
@@ -62,7 +67,10 @@ import {
   buildMediaAssetsFromPayload,
   isSafeVaultRelativeDir,
 } from '../storage/path.ts';
-import type { CaptureTriggerSource } from '../types/adapter.ts';
+import type {
+  CapturedPayload,
+  CaptureTriggerSource,
+} from '../types/adapter.ts';
 import {
   isBackgroundMessage,
   sendToOffscreen,
@@ -822,8 +830,31 @@ async function handleCaptureItem(
       existing.syncStatus === 'vault_synced' ||
       existing.syncStatus === 'meta_dirty'
     ) {
+      let folderPatch:
+        | {
+            folderId: string | null;
+            folderIds: string[];
+            folderAssignedBy: FolderAssignedBy;
+          }
+        | undefined;
+      if (message.folderId !== undefined) {
+        let nextFolderId = message.folderId;
+        if (nextFolderId !== null) {
+          const existingFolder = await db.folders.get(nextFolderId);
+          if (!existingFolder) {
+            nextFolderId = null;
+          }
+        }
+        folderPatch = {
+          folderId: nextFolderId,
+          folderIds: nextFolderId ? [nextFolderId] : [],
+          folderAssignedBy: 'manual',
+        };
+      }
+
       const restored: CollectionItemRecord = {
         ...existing,
+        ...(folderPatch ?? {}),
         deletedAt: null,
         updatedAt: now,
         syncStatus:
@@ -1137,6 +1168,83 @@ async function handleUncollectItems(
     removedItemIds,
     skipped: false,
   };
+}
+
+/**
+ * 用户在 Popup 主动点击「取消收藏」：直接软删除移入回收站并中止进行中的下载任务，
+ * 不受“原站取消收藏自动联动”开关影响。
+ */
+async function handleUncollectItemById(
+  message: Extract<BackgroundMessage, { type: 'UNCOLLECT_ITEM_BY_ID' }>,
+): Promise<BackgroundResponseMap['UNCOLLECT_ITEM_BY_ID']> {
+  const targetId = message.itemId.trim();
+  if (!targetId) {
+    return { ok: true, removed: false };
+  }
+
+  const now = Date.now();
+  let removed = false;
+  const activeTaskIdsToAbort: string[] = [];
+
+  await db.transaction('rw', db.items, db.tasks, async () => {
+    const existing = await db.items.get(targetId);
+    if (!existing || existing.deletedAt != null || isAutoSyncExcluded(existing)) {
+      return;
+    }
+
+    await db.items.put({
+      ...existing,
+      deletedAt: now,
+      updatedAt: now,
+      syncStatus:
+        existing.syncStatus === 'vault_synced'
+          ? 'meta_dirty'
+          : existing.syncStatus,
+    });
+    removed = true;
+
+    const relatedTasks = await db.tasks
+      .where('itemId')
+      .equals(existing.id)
+      .toArray();
+    for (const task of relatedTasks) {
+      if (
+        task.status === 'queued' ||
+        task.status === 'downloading' ||
+        task.status === 'processing'
+      ) {
+        if (task.status === 'downloading' || task.status === 'processing') {
+          activeTaskIdsToAbort.push(task.id);
+        }
+        await db.tasks.put({
+          ...task,
+          status: 'cancelled',
+          errorMessage: i18n.t('background.itemDeletedTaskCancelled'),
+          updatedAt: now,
+        });
+      }
+    }
+  });
+
+  if (activeTaskIdsToAbort.length > 0 && (await hasOffscreenDocument())) {
+    await Promise.all(
+      activeTaskIdsToAbort.map((taskId) => {
+        void releaseTaskDnrRules(taskId);
+        return sendToOffscreen({
+          target: 'offscreen',
+          type: 'OFFSCREEN_ABORT_DOWNLOAD',
+          taskId,
+        }).catch(() => undefined);
+      }),
+    );
+  }
+
+  if (removed) {
+    void scheduleActionIconSync();
+    void pumpDownloadQueue();
+  }
+
+  return { ok: true, removed };
 }
 
 function sleepMs(ms: number): Promise<void> {
@@ -1478,24 +1586,25 @@ async function handleCheckAccountSyncAction(
     return { ok: true, action: 'none', passiveFallbackActive };
   }
 
-  const [prefs, existingState] = await Promise.all([
+  const [prefs, existingState, hasConfiguredVault] = await Promise.all([
     getUserPreferences(),
     getPlatformAccountSyncState(message.platform, accountId),
+    hasConfiguredActiveVault().catch(() => false),
   ]);
 
-  if (prefs.autoSyncAllCollections) {
-    if (existingState?.status === 'synced') {
-      return { ok: true, action: 'none', passiveFallbackActive };
-    }
+  const action = decideAccountSyncAction({
+    accountId,
+    isInFlight: false,
+    autoSyncAllCollections: prefs.autoSyncAllCollections,
+    hasConfiguredVault,
+    existingStatus: existingState?.status ?? null,
+  });
+
+  if (action === 'auto_sync') {
     inFlightAccountSyncs.add(accountKey);
-    return { ok: true, action: 'auto_sync', passiveFallbackActive };
   }
 
-  if (existingState !== null) {
-    return { ok: true, action: 'none', passiveFallbackActive };
-  }
-
-  return { ok: true, action: 'prompt', passiveFallbackActive };
+  return { ok: true, action, passiveFallbackActive };
 }
 
 async function handleBeginManualAccountSync(
@@ -1601,7 +1710,7 @@ async function handleGetStatusSummary(
         ? 'universal'
         : 'unsupported';
   const siteHost =
-    isUniversalPage && message.tabUrl
+    supportedPlatform !== null && message.tabUrl
       ? extractHostFromHttpUrl(message.tabUrl)
       : undefined;
 
@@ -1644,6 +1753,37 @@ async function handleGetStatusSummary(
 }
 
 /**
+ * Tier 1 通用全网按需提取（只读）：注入零 React 脚本并归一化为 `CapturedPayload`。
+ */
+async function extractUniversalTabPayload(
+  tab: chrome.tabs.Tab,
+  triggerSource: CaptureTriggerSource,
+): Promise<CapturedPayload | null> {
+  if (tab.id === undefined || !tab.url || !isUniversalCapturableUrl(tab.url)) {
+    return null;
+  }
+
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    files: ['universal-capture.js'],
+  });
+
+  const results = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: () => {
+      const g = globalThis as unknown as Record<string, unknown>;
+      const extractor = g.__COLLECT_PLUS_EXTRACT_UNIVERSAL__;
+      return typeof extractor === 'function'
+        ? (extractor as () => unknown)()
+        : null;
+    },
+  });
+
+  const rawData = results[0]?.result ?? null;
+  return universalWebAdapter.normalizeRawData(rawData, triggerSource);
+}
+
+/**
  * Tier 1 通用全网按需采集：通过 `chrome.scripting.executeScript` 按需注入零 React 提取脚本，
  * 归一化后直接送入 `handleCaptureItem`（平时零常驻内存与 DOM 污染）。
  */
@@ -1663,24 +1803,7 @@ async function executeUniversalTabCapture(
   }
 
   try {
-    await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      files: ['universal-capture.js'],
-    });
-
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => {
-        const g = globalThis as unknown as Record<string, unknown>;
-        const extractor = g.__COLLECT_PLUS_EXTRACT_UNIVERSAL__;
-        return typeof extractor === 'function'
-          ? (extractor as () => unknown)()
-          : null;
-      },
-    });
-
-    const rawData = results[0]?.result ?? null;
-    const payload = universalWebAdapter.normalizeRawData(rawData, triggerSource);
+    const payload = await extractUniversalTabPayload(tab, triggerSource);
     if (!payload) {
       return { ok: false, error: i18n.t('background.universalExtractFailed') };
     }
@@ -1703,6 +1826,119 @@ async function executeUniversalTabCapture(
   } catch (error) {
     return { ok: false, error: formatErrorMessage(error) };
   }
+}
+
+/**
+ * 只读探测当前激活标签页的作品已收藏状态与自动分类预测结果（供 Popup 状态栏、按钮与目录选择器使用）。
+ */
+async function handleInspectActiveTabContext(
+  message: Extract<BackgroundMessage, { type: 'INSPECT_ACTIVE_TAB_CONTEXT' }>,
+): Promise<BackgroundResponseMap['INSPECT_ACTIVE_TAB_CONTEXT']> {
+  let targetTab: chrome.tabs.Tab | undefined;
+
+  if (message.tabId !== undefined) {
+    try {
+      targetTab = await chrome.tabs.get(message.tabId);
+    } catch {
+      targetTab = undefined;
+    }
+  } else {
+    targetTab = await queryActiveTab();
+  }
+
+  const prefs = await getUserPreferences();
+  const emptyResult: BackgroundResponseMap['INSPECT_ACTIVE_TAB_CONTEXT'] = {
+    ok: true,
+    isCollected: false,
+    collectedItemId: null,
+    predictedFolderId: null,
+    predictedFolderName: null,
+    autoClassifyEnabled: prefs.autoClassifyEnabled,
+  };
+
+  if (!targetTab || targetTab.id === undefined || !targetTab.url) {
+    return emptyResult;
+  }
+
+  let payload: CapturedPayload | null = null;
+  let fallbackDedupeKey: string | null = null;
+
+  if (matchSiteAdapterByUrl(targetTab.url)) {
+    try {
+      const response = await sendToTab(targetTab.id, {
+        target: 'content',
+        type: 'CONTENT_INSPECT_CURRENT_ITEM',
+      });
+      if (response && response.ok) {
+        payload = response.payload;
+      }
+    } catch {
+      payload = null;
+    }
+  } else if (isUniversalCapturableUrl(targetTab.url)) {
+    try {
+      payload = await extractUniversalTabPayload(targetTab, 'popup');
+    } catch {
+      payload = null;
+    }
+    if (!payload) {
+      const canonical = canonicalizePageUrl(targetTab.url);
+      fallbackDedupeKey = `web:${buildUniversalSourceId(canonical)}`;
+    }
+  } else {
+    return emptyResult;
+  }
+
+  const dedupeKey = payload
+    ? `${payload.platform}:${payload.sourceId}`
+    : fallbackDedupeKey;
+
+  let isCollected = false;
+  let collectedItemId: string | null = null;
+  if (dedupeKey) {
+    const existing = await db.items.where('dedupeKey').equals(dedupeKey).first();
+    if (
+      existing &&
+      existing.deletedAt == null &&
+      !isAutoSyncExcluded(existing) &&
+      existing.syncStatus !== 'failed'
+    ) {
+      isCollected = true;
+      collectedItemId = existing.id;
+    }
+  }
+
+  let predictedFolderId: string | null = null;
+  let predictedFolderName: string | null = null;
+  let autoClassifyEnabled = prefs.autoClassifyEnabled;
+
+  if (payload) {
+    const preview = await handlePreviewAutoClassify({
+      target: 'background',
+      type: 'PREVIEW_AUTO_CLASSIFY',
+      payload,
+    });
+    if (preview.ok) {
+      predictedFolderId = preview.folderId;
+      predictedFolderName = preview.folderName;
+      autoClassifyEnabled = preview.autoClassifyEnabled;
+    }
+  } else if (!prefs.autoClassifyEnabled && prefs.defaultFolderId) {
+    const defaultFolder = await db.folders.get(prefs.defaultFolderId);
+    if (defaultFolder) {
+      predictedFolderId = defaultFolder.id;
+      predictedFolderName = defaultFolder.name;
+    }
+  }
+
+  return {
+    ok: true,
+    isCollected,
+    collectedItemId,
+    predictedFolderId,
+    predictedFolderName,
+    autoClassifyEnabled,
+  };
 }
 
 async function handleTriggerActiveTabCapture(
@@ -2313,6 +2549,10 @@ async function routeBackgroundMessage(
       return handleSaveItemComments(message);
     case 'UNCOLLECT_ITEMS':
       return handleUncollectItems(message);
+    case 'UNCOLLECT_ITEM_BY_ID':
+      return handleUncollectItemById(message);
+    case 'INSPECT_ACTIVE_TAB_CONTEXT':
+      return handleInspectActiveTabContext(message);
     case 'REMOTE_UNCOLLECT_ITEMS':
       return handleRemoteUncollectItems(message);
     case 'CANCEL_ITEM_DOWNLOAD_TASKS':

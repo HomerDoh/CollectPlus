@@ -6,9 +6,13 @@ import {
   MOCK_VIDEO_TITLE,
   type MockLoggedInUser,
 } from './fixtures/douyin-mock.ts';
+import {
+  bindMockLocalVault,
+  bindMockLocalVaultOnLibraryPage,
+} from './fixtures/vault-helper.ts';
 
 test.describe('CollectPlus 自动同步全部收藏与取消收藏同步闭环验证', () => {
-  test('总开关关闭时首次进入已登录网页弹窗询问：暂不同步后不再打扰，切换账号重新弹窗并确认多页同步', async ({
+  test('未设同步文件夹不弹窗；设置后居中弹窗、无底部提示、未勾选暂不同步仍提醒、勾选不再提醒按账号隔离、切换账号重新弹窗并确认多页同步', async ({
     context,
     extensionUrl,
     pageErrors,
@@ -56,28 +60,75 @@ test.describe('CollectPlus 自动同步全部收藏与取消收藏同步闭环�
         `https://www.douyin.com/video/${MOCK_VIDEO_AWEME_ID}`,
         { waitUntil: 'domcontentloaded' },
       );
+      await expect(douyinPage.locator('button.cp-fab-btn')).toBeVisible({
+        timeout: 10_000,
+      });
 
-      // 1. 总开关默认关闭：首次进入已登录网页出现 Shadow DOM 询问弹窗
+      // 1. 未设置同步文件夹时，即使已登录账号也不弹出询问弹窗
+      await douyinPage.waitForTimeout(600);
+      await expect(douyinPage.getByTestId('cp-sync-prompt')).toHaveCount(0);
+      expect(tracker.listCollectionRequests).toBe(0);
+
+      // 2. 绑定本地同步文件夹后刷新页面：出现网页居中弹窗且不含底部设置提示
+      await bindMockLocalVault(context, extensionUrl);
+      await douyinPage.reload({ waitUntil: 'domcontentloaded' });
+
       const promptCard = douyinPage.getByTestId('cp-sync-prompt');
       await expect(promptCard).toBeVisible({ timeout: 10_000 });
       await expect(promptCard).toContainText('测试账号甲');
+      await expect(promptCard).not.toContainText('可在 CollectPlus 设置中');
 
-      // 点击「暂不同步」后弹窗消失，刷新页面不再重复弹窗，且未调用收藏列表接口
-      await promptCard.getByRole('button', { name: '暂不同步', exact: true }).click();
+      const viewport = douyinPage.viewportSize();
+      const promptBox = await promptCard.boundingBox();
+      expect(viewport).not.toBeNull();
+      expect(promptBox).not.toBeNull();
+      if (viewport && promptBox) {
+        const promptCenterX = promptBox.x + promptBox.width / 2;
+        const promptCenterY = promptBox.y + promptBox.height / 2;
+        expect(Math.abs(promptCenterX - viewport.width / 2)).toBeLessThan(20);
+        expect(Math.abs(promptCenterY - viewport.height / 2)).toBeLessThan(20);
+      }
+
+      // 3. 默认不勾选「此账号不再提醒」直接点「暂不同步」：本次关闭，刷新同账号后再次弹窗
+      const dontRemindCheckbox = promptCard.getByTestId('cp-sync-dont-remind');
+      await expect(dontRemindCheckbox).not.toBeChecked();
+      await promptCard
+        .getByRole('button', { name: '暂不同步', exact: true })
+        .click();
       await expect(promptCard).toHaveCount(0);
+      expect(tracker.listCollectionRequests).toBe(0);
+
+      await douyinPage.reload({ waitUntil: 'domcontentloaded' });
+      const reopenedPrompt = douyinPage.getByTestId('cp-sync-prompt');
+      await expect(reopenedPrompt).toBeVisible({ timeout: 10_000 });
+      await expect(reopenedPrompt).toContainText('测试账号甲');
+
+      // 4. 勾选「此账号不再提醒」并点「暂不同步」：刷新同账号后不再弹窗
+      const reopenedCheckbox = reopenedPrompt.getByTestId(
+        'cp-sync-dont-remind',
+      );
+      await reopenedCheckbox.check();
+      await expect(reopenedCheckbox).toBeChecked();
+      await reopenedPrompt
+        .getByRole('button', { name: '暂不同步', exact: true })
+        .click();
+      await expect(reopenedPrompt).toHaveCount(0);
       expect(tracker.listCollectionRequests).toBe(0);
 
       await douyinPage.reload({ waitUntil: 'domcontentloaded' });
       await douyinPage.waitForTimeout(500);
       await expect(douyinPage.getByTestId('cp-sync-prompt')).toHaveCount(0);
 
-      // 2. 切换已登录账号 -> 重新弹出询问卡片 -> 点击「立即同步」拉取两页全部收藏
+      // 5. 切换已登录账号 -> 重新弹出居中询问卡片（勾选框自动重置为未勾选） -> 点击「立即同步」拉取两页全部收藏
       currentUser = { uid: '900002', nickname: '测试账号乙' };
       await douyinPage.reload({ waitUntil: 'domcontentloaded' });
 
       const secondPrompt = douyinPage.getByTestId('cp-sync-prompt');
       await expect(secondPrompt).toBeVisible({ timeout: 10_000 });
       await expect(secondPrompt).toContainText('测试账号乙');
+      await expect(
+        secondPrompt.getByTestId('cp-sync-dont-remind'),
+      ).not.toBeChecked();
 
       await secondPrompt.getByRole('button', { name: '立即同步' }).click();
       await expect(secondPrompt).toHaveCount(0);
@@ -137,10 +188,10 @@ test.describe('CollectPlus 自动同步全部收藏与取消收藏同步闭环�
     });
 
     try {
-      // 在设置页开启「自动同步全部收藏」总开关
+      // 在设置页绑定本地同步目录并开启「自动同步全部收藏」总开关
       const libraryPage = await context.newPage();
       await libraryPage.goto(extensionUrl('library.html'));
-      await libraryPage.getByRole('button', { name: '设置', exact: true }).click();
+      await bindMockLocalVaultOnLibraryPage(libraryPage);
 
       const autoSyncAllSwitch = libraryPage.getByRole('switch', {
         name: '自动同步全部收藏',
@@ -213,6 +264,7 @@ test.describe('CollectPlus 自动同步全部收藏与取消收藏同步闭环�
     });
 
     try {
+      await bindMockLocalVault(context, extensionUrl);
       const douyinPage = await context.newPage();
       await douyinPage.goto(
         `https://www.douyin.com/video/${MOCK_VIDEO_AWEME_ID}`,

@@ -75,6 +75,18 @@ export interface UncollectItemsMessage {
   sourceIds: string[];
 }
 
+export interface UncollectItemByIdMessage {
+  target: 'background';
+  type: 'UNCOLLECT_ITEM_BY_ID';
+  itemId: string;
+}
+
+export interface InspectActiveTabContextMessage {
+  target: 'background';
+  type: 'INSPECT_ACTIVE_TAB_CONTEXT';
+  tabId?: number;
+}
+
 export interface RemoteUncollectTarget {
   platform: PlatformId;
   sourceId: string;
@@ -268,6 +280,8 @@ export type BackgroundMessage =
   | CaptureBatchItemsMessage
   | SaveItemCommentsMessage
   | UncollectItemsMessage
+  | UncollectItemByIdMessage
+  | InspectActiveTabContextMessage
   | RemoteUncollectItemsMessage
   | CancelItemDownloadTasksMessage
   | CheckAccountSyncActionMessage
@@ -327,6 +341,22 @@ export interface BackgroundResponseMap {
         ok: true;
         removedItemIds: string[];
         skipped: boolean;
+      }
+    | ErrorResult;
+  UNCOLLECT_ITEM_BY_ID:
+    | {
+        ok: true;
+        removed: boolean;
+      }
+    | ErrorResult;
+  INSPECT_ACTIVE_TAB_CONTEXT:
+    | {
+        ok: true;
+        isCollected: boolean;
+        collectedItemId: string | null;
+        predictedFolderId: string | null;
+        predictedFolderName: string | null;
+        autoClassifyEnabled: boolean;
       }
     | ErrorResult;
   REMOTE_UNCOLLECT_ITEMS:
@@ -513,12 +543,18 @@ export interface ContentRemoteUncollectMessage {
   items: RemoteUncollectTargetInput[];
 }
 
+export interface ContentInspectCurrentItemMessage {
+  target: 'content';
+  type: 'CONTENT_INSPECT_CURRENT_ITEM';
+}
+
 /** 所有发往 Content Script 的消息判别联合 */
 export type ContentMessage =
   | ContentTriggerCaptureMessage
   | ContentPreferencesUpdatedMessage
   | ContentFoldersUpdatedMessage
-  | ContentRemoteUncollectMessage;
+  | ContentRemoteUncollectMessage
+  | ContentInspectCurrentItemMessage;
 
 /** Content Script 消息类型名联合 */
 export type ContentRequestType = ContentMessage['type'];
@@ -532,6 +568,12 @@ export interface ContentResponseMap {
     | {
         ok: true;
         results: RemoteUncollectTargetOutcome[];
+      }
+    | ErrorResult;
+  CONTENT_INSPECT_CURRENT_ITEM:
+    | {
+        ok: true;
+        payload: CapturedPayload | null;
       }
     | ErrorResult;
 }
@@ -553,6 +595,8 @@ const BACKGROUND_MESSAGE_TYPES: ReadonlySet<string> = new Set<
   'CAPTURE_BATCH_ITEMS',
   'SAVE_ITEM_COMMENTS',
   'UNCOLLECT_ITEMS',
+  'UNCOLLECT_ITEM_BY_ID',
+  'INSPECT_ACTIVE_TAB_CONTEXT',
   'REMOTE_UNCOLLECT_ITEMS',
   'CANCEL_ITEM_DOWNLOAD_TASKS',
   'CHECK_ACCOUNT_SYNC_ACTION',
@@ -592,6 +636,7 @@ const CONTENT_MESSAGE_TYPES: ReadonlySet<string> = new Set<ContentRequestType>([
   'CONTENT_PREFERENCES_UPDATED',
   'CONTENT_FOLDERS_UPDATED',
   'CONTENT_REMOTE_UNCOLLECT',
+  'CONTENT_INSPECT_CURRENT_ITEM',
 ]);
 
 function isMessageObject(

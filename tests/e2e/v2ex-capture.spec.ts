@@ -7,6 +7,7 @@ import {
   MOCK_V2EX_TOPIC_ID,
   MOCK_V2EX_TOPIC_TITLE,
 } from './fixtures/v2ex-mock.ts';
+import { bindMockLocalVault } from './fixtures/vault-helper.ts';
 
 test.describe('CollectPlus V2EX 独立收藏插件全链路 E2E 验证', () => {
   test('悬浮按钮采集 V2EX 主题（含附言、内嵌图与回复）-> 管理台离线阅读与筛选', async ({
@@ -173,6 +174,7 @@ test.describe('CollectPlus V2EX 独立收藏插件全链路 E2E 验证', () => {
       loggedInUser: 'v2ex_tester',
     });
     try {
+      await bindMockLocalVault(context, extensionUrl);
       const v2exPage = await context.newPage();
       await v2exPage.goto(`https://www.v2ex.com/t/${MOCK_V2EX_TOPIC_ID}`, {
         waitUntil: 'domcontentloaded',

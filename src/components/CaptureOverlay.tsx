@@ -35,6 +35,7 @@ const OVERSIZED_PROMPT_AUTO_DISMISS_MS = 5000;
 /** 首次进入已登录网页时的全量同步询问弹窗状态 */
 export interface SyncPromptState {
   platformLabel: string;
+  accountId: string;
   accountName?: string;
 }
 
@@ -84,7 +85,7 @@ export interface CaptureOverlayStore {
 export interface CaptureOverlayActions {
   onTriggerCapture: () => void;
   onConfirmFullSync: () => void;
-  onDismissFullSync: () => void;
+  onDismissFullSync: (dontRemind: boolean) => void;
   onCancelFullSync: () => void;
   onOpenFallbackPage: (url: string) => void;
   onDismissSyncBanner: () => void;
@@ -123,6 +124,7 @@ export function CaptureOverlay({ store, actions }: CaptureOverlayProps) {
   } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [fabCollapsed, setFabCollapsed] = useState(false);
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
+  const [dontRemindAccount, setDontRemindAccount] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(5);
   const [nativeToastSeconds, setNativeToastSeconds] = useState(5);
   const folderWrapRef = useRef<HTMLDivElement | null>(null);
@@ -144,6 +146,28 @@ export function CaptureOverlay({ store, actions }: CaptureOverlayProps) {
   const nativeToastPaused = nativeCollectToast?.paused ?? false;
   const nativeToastRemainingMs =
     nativeCollectToast?.remainingMs ?? nativeCollectToast?.durationMs ?? 5000;
+  const syncPromptAccountKey = syncPrompt
+    ? `${syncPrompt.platformLabel}:${syncPrompt.accountId}`
+    : null;
+
+  useEffect(() => {
+    setDontRemindAccount(false);
+  }, [syncPromptAccountKey]);
+
+  useEffect(() => {
+    if (!syncPromptAccountKey) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        actions.onDismissFullSync(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [syncPromptAccountKey, actions]);
 
   useEffect(() => {
     if (!folderMenuOpen) {
@@ -227,7 +251,7 @@ export function CaptureOverlay({ store, actions }: CaptureOverlayProps) {
 
   return (
     <div className="cp-overlay-root">
-      {(nativeCollectToast || oversizedPrompt || syncPrompt || syncBanner) && (
+      {(nativeCollectToast || oversizedPrompt || syncBanner) && (
         <div className="cp-toast-stack">
           {nativeCollectToast && (
             <div
@@ -456,67 +480,6 @@ export function CaptureOverlay({ store, actions }: CaptureOverlayProps) {
             </div>
           )}
 
-          {syncPrompt && (
-            <div
-              className="cp-sync-prompt"
-              role="dialog"
-              aria-modal="false"
-              aria-label={i18n.t('overlay.syncPromptAria')}
-              data-testid="cp-sync-prompt"
-            >
-              <div className="cp-sync-card-head">
-                <span className="cp-sync-icon-badge" aria-hidden="true">
-                  <RefreshCw size={15} />
-                </span>
-                <div className="cp-sync-card-title-wrap">
-                  <div className="cp-sync-card-title">
-                    {i18n.t('overlay.syncPromptTitle')}
-                  </div>
-                  <div className="cp-sync-card-subtitle">
-                    {syncPrompt.accountName
-                      ? i18n.t('overlay.syncPromptSubtitleWithAccount', {
-                          platform: syncPrompt.platformLabel,
-                          account: syncPrompt.accountName,
-                        })
-                      : i18n.t('overlay.syncPromptSubtitle', {
-                          platform: syncPrompt.platformLabel,
-                        })}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="cp-sync-close-btn"
-                  aria-label={i18n.t('overlay.syncPromptCloseAria')}
-                  onClick={actions.onDismissFullSync}
-                >
-                  <X size={14} />
-                </button>
-              </div>
-              <p className="cp-sync-card-desc">
-                {i18n.t('overlay.syncPromptDesc')}
-              </p>
-              <div className="cp-sync-card-actions">
-                <button
-                  type="button"
-                  className="cp-sync-btn-secondary"
-                  onClick={actions.onDismissFullSync}
-                >
-                  {i18n.t('overlay.syncPromptLaterBtn')}
-                </button>
-                <button
-                  type="button"
-                  className="cp-sync-btn-primary"
-                  onClick={actions.onConfirmFullSync}
-                >
-                  {i18n.t('overlay.syncPromptNowBtn')}
-                </button>
-              </div>
-              <div className="cp-sync-card-hint">
-                {i18n.t('overlay.syncPromptHint')}
-              </div>
-            </div>
-          )}
-
           {syncBanner && (
             <div
               className={`cp-sync-banner cp-sync-banner--${syncBanner.phase}`}
@@ -637,6 +600,83 @@ export function CaptureOverlay({ store, actions }: CaptureOverlayProps) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {syncPrompt && (
+        <div
+          className="cp-sync-modal-backdrop"
+          data-testid="cp-sync-modal-backdrop"
+        >
+          <div
+            className="cp-sync-prompt"
+            role="dialog"
+            aria-modal="true"
+            aria-label={i18n.t('overlay.syncPromptAria')}
+            data-testid="cp-sync-prompt"
+          >
+            <div className="cp-sync-card-head">
+              <span className="cp-sync-icon-badge" aria-hidden="true">
+                <RefreshCw size={15} />
+              </span>
+              <div className="cp-sync-card-title-wrap">
+                <div className="cp-sync-card-title">
+                  {i18n.t('overlay.syncPromptTitle')}
+                </div>
+                <div className="cp-sync-card-subtitle">
+                  {syncPrompt.accountName
+                    ? i18n.t('overlay.syncPromptSubtitleWithAccount', {
+                        platform: syncPrompt.platformLabel,
+                        account: syncPrompt.accountName,
+                      })
+                    : i18n.t('overlay.syncPromptSubtitle', {
+                        platform: syncPrompt.platformLabel,
+                      })}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="cp-sync-close-btn"
+                aria-label={i18n.t('overlay.syncPromptCloseAria')}
+                onClick={() => actions.onDismissFullSync(dontRemindAccount)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <p className="cp-sync-card-desc">
+              {i18n.t('overlay.syncPromptDesc')}
+            </p>
+            <div className="cp-sync-modal-footer">
+              <label className="cp-sync-dont-remind">
+                <input
+                  type="checkbox"
+                  className="cp-sync-dont-remind-checkbox"
+                  data-testid="cp-sync-dont-remind"
+                  checked={dontRemindAccount}
+                  onChange={(event) =>
+                    setDontRemindAccount(event.target.checked)
+                  }
+                />
+                <span>{i18n.t('overlay.syncPromptDontRemind')}</span>
+              </label>
+              <div className="cp-sync-modal-buttons">
+                <button
+                  type="button"
+                  className="cp-sync-btn-secondary"
+                  onClick={() => actions.onDismissFullSync(dontRemindAccount)}
+                >
+                  {i18n.t('overlay.syncPromptLaterBtn')}
+                </button>
+                <button
+                  type="button"
+                  className="cp-sync-btn-primary"
+                  onClick={actions.onConfirmFullSync}
+                >
+                  {i18n.t('overlay.syncPromptNowBtn')}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

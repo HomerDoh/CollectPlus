@@ -626,7 +626,7 @@ test.describe('CollectPlus 「不自动同步」特殊分类与防重复自动�
       ).toBeVisible({ timeout: 20_000 });
       expect(tracker.requestedMediaUrls.length).toBeGreaterThan(0);
 
-      // 3. 在 Popup 弹窗点击「取消当前内容本地持久化」-> 选择「稍后观看」并填写备注 -> 条目转入「不自动同步」
+      // 3. 在 Popup 弹窗验证单按钮状态化切换：已收藏时显示「取消收藏」，点击直接移入回收站并切回「立即收藏（Alt+S）」
       const popupPage = await context.newPage();
       await popupPage.addInitScript(() => {
         const origQuery = chrome.tabs.query.bind(chrome.tabs);
@@ -646,36 +646,41 @@ test.describe('CollectPlus 「不自动同步」特殊分类与防重复自动�
       });
       await popupPage.goto(extensionUrl('popup.html'));
 
-      const skipBtn = popupPage.getByTestId('popup-skip-persistence-btn');
-      await expect(skipBtn).toBeVisible({ timeout: 10_000 });
-      await skipBtn.click();
-      await expect(
-        popupPage.getByTestId('popup-skip-persistence-panel'),
-      ).toBeVisible();
+      await expect(popupPage.getByTestId('popup-ready-status')).toHaveText(
+        '已就绪：douyin.com',
+        { timeout: 10_000 },
+      );
 
-      await popupPage
-        .getByTestId('popup-skip-detail-input')
-        .fill('周末回看');
-      await popupPage.getByTestId('popup-skip-reason-watch-later').click();
+      // 无手动创建文件夹时，第一项应显示「自动分类(未分类)」
+      const popupFolderSelect = popupPage.getByTestId('popup-folder-select');
+      await expect(popupFolderSelect.locator('option')).toHaveText([
+        '自动分类(未分类)',
+      ]);
+
+      const primaryBtn = popupPage.getByTestId('popup-primary-action-btn');
+      await expect(primaryBtn).toHaveText('取消收藏', { timeout: 10_000 });
+      await expect(primaryBtn.locator('svg')).toHaveCount(0);
+
+      await primaryBtn.click();
       await expect(
-        popupPage.getByText(/已取消本地持久化（稍后观看）/),
+        popupPage.getByText('已取消收藏并移入回收站'),
       ).toBeVisible({ timeout: 10_000 });
+      await expect(primaryBtn).toHaveText('立即收藏（Alt+S）', {
+        timeout: 10_000,
+      });
+      await expect(primaryBtn.locator('svg')).toHaveCount(0);
 
       await expect(
         sidebar.getByRole('button', { name: /全部收藏/ }),
       ).toContainText('0', { timeout: 10_000 });
       await expect(
-        sidebar.getByRole('button', { name: /未同步/ }),
-      ).toContainText('1');
+        sidebar.getByRole('button', { name: /回收站/ }),
+      ).toContainText('1', { timeout: 10_000 });
 
-      await sidebar.getByRole('button', { name: /未同步/ }).click();
-      const watchLaterCard = libraryPage
-        .locator('article')
-        .filter({ hasText: MOCK_VIDEO_TITLE });
+      await sidebar.getByRole('button', { name: /回收站/ }).click();
       await expect(
-        watchLaterCard.getByTestId('item-exclusion-reason'),
-      ).toContainText('稍后观看');
-      await expect(watchLaterCard).toContainText('周末回看');
+        libraryPage.locator('article').filter({ hasText: MOCK_VIDEO_TITLE }),
+      ).toBeVisible({ timeout: 10_000 });
 
       expect(pageErrors).toEqual([]);
     } finally {

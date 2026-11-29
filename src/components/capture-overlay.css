@@ -508,8 +508,29 @@
   }
 }
 
+.cp-sync-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(2, 6, 23, 0.52);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
 .cp-sync-prompt {
-  padding: 14px 14px 12px;
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  padding: 18px 20px 16px;
+  border-radius: 12px;
+  background: rgba(15, 24, 25, 0.96);
+  box-shadow:
+    0 20px 48px rgba(2, 6, 23, 0.65),
+    0 0 0 1px rgba(45, 212, 191, 0.14);
 }
 
 .cp-sync-card-head {
@@ -617,13 +638,45 @@
   background: #0f766e;
 }
 
-.cp-sync-card-hint {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(148, 163, 184, 0.14);
-  font-size: 11px;
-  line-height: 15px;
-  color: #94a3b8;
+.cp-sync-modal-footer {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+.cp-sync-modal-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.cp-sync-dont-remind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: #cbd5e1;
+  cursor: pointer;
+  user-select: none;
+  transition: color 140ms ease;
+}
+
+.cp-sync-dont-remind:hover {
+  color: #f8fafc;
+}
+
+.cp-sync-dont-remind-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: #14b8a6;
+  flex-shrink: 0;
 }
 
 .cp-sync-banner {
