@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  BookmarkPlus,
   Check,
   ChevronDown,
   ChevronRight,
@@ -25,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { getAllSiteAdapters } from '@/adapters/registry.ts';
+import { BrandLogo } from '@/components/BrandLogo.tsx';
 import { i18n } from '@/i18n/index.ts';
 import { setThemeMode, useTheme, type ThemeMode } from '@/theme/index.ts';
 import {
@@ -599,9 +599,7 @@ export function SidebarTree({
       {/* 品牌头部 */}
       <div className="flex items-center justify-between gap-2 border-b border-[var(--cp-divider)] px-4 py-3.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded bg-[var(--cp-accent)] text-[var(--cp-on-accent)]">
-            <BookmarkPlus className="h-4 w-4" />
-          </span>
+          <BrandLogo className="h-8 w-8 shrink-0" />
           <div className="min-w-0">
             <h1 className="truncate text-sm font-bold tracking-tight text-[var(--cp-text)]">
               CollectPlus

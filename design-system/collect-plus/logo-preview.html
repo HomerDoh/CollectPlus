@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CollectPlus Logo 设计方案对比预览</title>
+    <style>
+      :root {
+        --bg: #f4f9f8;
+        --surface: #ffffff;
+        --border: #d2e4e1;
+        --border-strong: #9cd0c8;
+        --divider: #e3efed;
+        --text: #0f2625;
+        --text-secondary: #375250;
+        --text-muted: #587270;
+        --accent: #0d9488;
+        --accent-deep: #0f766e;
+        --accent-2: #ea580c;
+        --accent-2-bright: #f97316;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 28px 32px 48px;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
+          system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .page {
+        max-width: 1240px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+
+      .hero {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .hero h1 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+
+      .hero p {
+        margin: 6px 0 0;
+        font-size: 13px;
+        color: var(--text-secondary);
+      }
+
+      .palette-bar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .swatch {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 8px;
+        border-radius: 4px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .swatch-dot {
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+      }
+
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .card-head {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--divider);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 600;
+        background: #e0f5f2;
+        color: #0b7a70;
+      }
+
+      .card-title {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+
+      .card-sub {
+        font-size: 12px;
+        color: var(--text-muted);
+        margin-top: 2px;
+      }
+
+      .stage {
+        padding: 22px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        gap: 16px;
+        background:
+          linear-gradient(to right, rgba(13, 148, 136, 0.05) 1px, transparent 1px)
+            0 0 / 16px 16px,
+          linear-gradient(to bottom, rgba(13, 148, 136, 0.05) 1px, transparent 1px)
+            0 0 / 16px 16px,
+          #f9fcfc;
+        border-bottom: 1px solid var(--divider);
+      }
+
+      .stage-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .stage-label {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .safe-wrap {
+        position: relative;
+        width: 96px;
+        height: 96px;
+      }
+
+      .safe-guide {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+
+      .desc-box {
+        padding: 12px 16px;
+        font-size: 12px;
+        line-height: 1.55;
+        color: var(--text-secondary);
+        border-bottom: 1px solid var(--divider);
+      }
+
+      .section-block {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--divider);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .section-block:last-child {
+        border-bottom: none;
+      }
+
+      .section-label {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      /* Chrome Toolbar Mock */
+      .chrome-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 10px;
+        border-radius: 5px;
+        border: 1px solid var(--border);
+      }
+
+      .chrome-bar.light {
+        background: #f1f3f4;
+        color: #3c4043;
+      }
+
+      .chrome-bar.dark {
+        background: #202124;
+        border-color: #35373b;
+        color: #e8eaed;
+      }
+
+      .chrome-url {
+        font-size: 11px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(128, 128, 128, 0.14);
+        opacity: 0.8;
+        font-family: ui-monospace, monospace;
+      }
+
+      .toolbar-icons {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .ext-slot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .ext-slot span {
+        font-size: 10px;
+        opacity: 0.7;
+      }
+
+      .neighbor-dot {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        opacity: 0.65;
+      }
+
+      .state-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 5px;
+        background: #f4f9f8;
+        border: 1px solid var(--divider);
+      }
+
+      .state-strip.dark-strip {
+        background: #1a1d21;
+        border-color: #2f3339;
+        color: #cbd5e1;
+      }
+
+      .state-cell {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+      }
+
+      .icon-pair {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      /* Sidebar Mock (1:1 SidebarTree.tsx) */
+      .sidebar-mock {
+        border-radius: 5px;
+        overflow: hidden;
+        border: 1px solid #d2e4e1;
+        background: #ffffff;
+        color: #0f2625;
+      }
+
+      .sidebar-mock.dark {
+        border-color: #203437;
+        background: #0f1819;
+        color: #ecfdfb;
+      }
+
+      .sidebar-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 12px 14px;
+        border-bottom: 1px solid #e3efed;
+      }
+
+      .sidebar-mock.dark .sidebar-head {
+        border-bottom-color: #1a2b2e;
+      }
+
+      .brand-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .brand-name {
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+      }
+
+      .brand-sub {
+        font-size: 11px;
+        color: #587270;
+        line-height: 1.3;
+        margin-top: 1px;
+      }
+
+      .sidebar-mock.dark .brand-sub {
+        color: #7c9d9a;
+      }
+
+      .sync-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 7px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 500;
+        background: #ecfdf5;
+        color: #047857;
+        white-space: nowrap;
+      }
+
+      .sidebar-mock.dark .sync-pill {
+        background: rgba(6, 78, 59, 0.55);
+        color: #6ee7b7;
+      }
+
+      .sync-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: #10b981;
+      }
+
+      .sidebar-nav {
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 12px;
+      }
+
+      .nav-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 8px;
+        border-radius: 4px;
+        color: #375250;
+      }
+
+      .sidebar-mock.dark .nav-item {
+        color: #a9c5c2;
+      }
+
+      .nav-item.active {
+        background: #e0f5f2;
+        color: #0b7a70;
+        font-weight: 600;
+      }
+
+      .sidebar-mock.dark .nav-item.active {
+        background: rgba(20, 184, 166, 0.16);
+        color: #2dd4bf;
+      }
+
+      .nav-count {
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        opacity: 0.75;
+      }
+
+      .footer-note {
+        font-size: 12px;
+        color: var(--text-muted);
+        display: flex;
+        justify-content: space-between;
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="hero">
+        <div>
+          <h1>CollectPlus Logo 设计方案对比（Swiss Precision · Teal + Action Orange）</h1>
+          <p>
+            三套方案均采用纯几何矢量网格设计，严格收敛于 64% 中心安全圆，适配 16×16 插件栏、下载进度圆环裁切与 Sidebar 32×32 明暗双主题。
+          </p>
+        </div>
+        <div class="palette-bar">
+          <span class="swatch">
+            <span class="swatch-dot" style="background: #0f766e"></span>
+            Teal 底盘 #0F766E
+          </span>
+          <span class="swatch">
+            <span class="swatch-dot" style="background: #0d9488"></span>
+            Accent #0D9488
+          </span>
+          <span class="swatch">
+            <span class="swatch-dot" style="background: #fb923c"></span>
+            Plus 行动橙 #FB923C
+          </span>
+          <span class="swatch">
+            <span class="swatch-dot" style="background: #14b8a6"></span>
+            进度环 #14B8A6
+          </span>
+        </div>
+      </header>
+
+      <main class="grid-3" id="cards-root"></main>
+
+      <footer class="footer-note">
+        <span>虚线圆圈仅作示意：表示 <code>action-icon.ts</code> 活跃下载态时的正圆裁切安全区，实际导出图标不含虚线。</span>
+        <span>左侧工具栏小图标为 16px 原始尺寸，右侧为 32px（2x 视网膜）清晰度检验。</span>
+      </footer>
+    </div>
+
+    <script>
+      const VARIANTS = [
+        {
+          id: 'A',
+          badge: '方向 A · 保险库叠层',
+          title: 'Vault Stack + Plus',
+          subtitle: '档案叠层 + 保险槽 + 橙色增量加号',
+          desc:
+            '用错落双层档案盒与抽屉锁槽表达「全网捕获 → 永久沉淀到本地 CollectVault」，右上角行动橙十字在安全圆内形成视觉焦点，最契合防失效本地库定位。',
+          renderGlyph() {
+            return `
+              <!-- 后层叠层档案片（严格收敛于中心安全圆内） -->
+              <rect x="33" y="33" width="37" height="9" rx="3" fill="#99F6E4" fill-opacity="0.6" />
+              <!-- 主体保险库档案盒（右上阶梯留白给行动橙 +） -->
+              <path
+                d="M31 50 C31 46.69 33.69 44 37 44 H65 C68.31 44 71 46.69 71 50 V54 C71 57.31 73.69 60 77 60 H91 C94.31 60 97 62.69 97 66 V86 C97 90.97 92.97 95 88 95 H40 C35.03 95 31 90.97 31 86 Z"
+                fill="#FFFFFF"
+              />
+              <!-- 保险库档案拉槽（深青负空间） -->
+              <rect x="46" y="70" width="36" height="9" rx="4.5" fill="#0F766E" />
+              <!-- 行动橙 Plus（位于安全圆内，留足呼吸边距） -->
+              <rect x="81.5" y="31" width="8.5" height="24" rx="2.2" fill="#FB923C" />
+              <rect x="73.5" y="39" width="24" height="8.5" rx="2.2" fill="#FB923C" />
+            `;
+          },
+        },
+        {
+          id: 'B',
+          badge: '方向 B · 几何首字母',
+          title: 'Monogram C+',
+          subtitle: '粗体几何 C 护框 + 居中行动橙 +',
+          desc:
+            '将首字母 C 转化为稳固的环形收纳护框，开口处精准咬合一枚行动橙 +。轮廓天然贴合正圆，在 16px 极小尺寸和下载圆环裁切下最稳固、品牌图腾感最强。',
+          renderGlyph() {
+            return `
+              <!-- 粗几何 C 护框（围绕 (61, 64)，视觉居中、呼吸感充裕） -->
+              <path
+                d="M84 40.5 A33 33 0 1 0 84 87.5"
+                fill="none"
+                stroke="#FFFFFF"
+                stroke-width="14.5"
+                stroke-linecap="butt"
+              />
+              <!-- 开口处精准嵌合的行动橙 Plus -->
+              <rect x="78.5" y="49" width="9.5" height="30" rx="2.2" fill="#FB923C" />
+              <rect x="68.5" y="59.25" width="30" height="9.5" rx="2.2" fill="#FB923C" />
+            `;
+          },
+        },
+        {
+          id: 'C',
+          badge: '方向 C · 瑞士书签重构',
+          title: 'Swiss Bookmark+',
+          subtitle: '粗实心燕尾书签 + 胸口行动橙 +',
+          desc:
+            '延续用户「一眼即懂是收藏」的心智，用瑞士极简粗几何重构书签，把行动橙 + 置于书签胸口视觉中心，彻底告别右上角小加号被切边或 16px 糊成噪点的问题。',
+          renderGlyph() {
+            return `
+              <!-- 居中瑞士实心燕尾书签（严格处于圆形安全区内） -->
+              <path
+                d="M38 33 C38 29.69 40.69 27 44 27 H84 C87.31 27 90 29.69 90 33 V95.5 C90 97.6 87.55 98.85 85.85 97.55 L64 81.2 L42.15 97.55 C40.45 98.85 38 97.6 38 95.5 Z"
+                fill="#FFFFFF"
+              />
+              <!-- 胸口高对比行动橙 Plus -->
+              <rect x="59.75" y="40.5" width="8.5" height="27" rx="2" fill="#EA580C" />
+              <rect x="50.5" y="49.75" width="27" height="8.5" rx="2" fill="#EA580C" />
+            `;
+          },
+        },
+      ];
+
+      function buildSquareLogoSvg(variant, size, rx = 26, showGuide = false) {
+        const gid = `bg-${variant.id}-${size}-${Math.random().toString(36).slice(2, 6)}`;
+        return `
+          <svg width="${size}" height="${size}" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" style="display:block;flex-shrink:0">
+            <defs>
+              <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#0F766E" />
+                <stop offset="100%" stop-color="#0D9488" />
+              </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="128" height="128" rx="${rx}" fill="url(#${gid})" />
+            ${variant.renderGlyph()}
+            ${
+              showGuide
+                ? `<circle cx="64" cy="64" r="49" fill="none" stroke="#FB923C" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.85" />`
+                : ''
+            }
+          </svg>
+        `;
+      }
+
+      // 精确复现 src/download/action-icon.ts 的空闲态 / 下载进度态（含 1px 呼吸间隙与外圈进度弧）
+      function buildActionIconSvg(variant, size, mode, progress = 68, countLabel = null) {
+        const uid = `act-${variant.id}-${mode}-${size}-${Math.random().toString(36).slice(2, 6)}`;
+        const center = 64;
+        const outerPad = 1.2;
+        const outerRadius = center - outerPad;
+        const strokeWidth = 8.4;
+        const ringRadius = outerRadius - strokeWidth / 2;
+        const ringInnerRadius = outerRadius - strokeWidth;
+        const ringGap = 6.2;
+        const iconRadius = ringInnerRadius - ringGap; // ~48.2
+        const iconDiameter = iconRadius * 2;
+        const left = center - iconRadius;
+        const cornerRadius = iconDiameter * 0.24;
+
+        // 将 128x128 原始主体等比缩放进内部圆/圆角方（与 action-icon.ts drawImage 行为一致）
+        const innerScale = iconDiameter / 128;
+
+        if (mode === 'idle') {
+          return `
+            <svg width="${size}" height="${size}" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" style="display:block">
+              <defs>
+                <linearGradient id="${uid}-bg" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#0F766E" />
+                  <stop offset="100%" stop-color="#0D9488" />
+                </linearGradient>
+                <clipPath id="${uid}-clip">
+                  <rect x="${left}" y="${left}" width="${iconDiameter}" height="${iconDiameter}" rx="${cornerRadius}" />
+                </clipPath>
+              </defs>
+              <g clip-path="url(#${uid}-clip)">
+                <rect x="${left}" y="${left}" width="${iconDiameter}" height="${iconDiameter}" fill="url(#${uid}-bg)" />
+                <g transform="translate(${left}, ${left}) scale(${innerScale})">
+                  ${variant.renderGlyph()}
+                </g>
+              </g>
+            </svg>
+          `;
+        }
+
+        const circumference = 2 * Math.PI * ringRadius;
+        const dashLength = circumference * (progress / 100);
+
+        return `
+          <svg width="${size}" height="${size}" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" style="display:block">
+            <defs>
+              <linearGradient id="${uid}-bg" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#0F766E" />
+                <stop offset="100%" stop-color="#0D9488" />
+              </linearGradient>
+              <linearGradient id="${uid}-arc" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#FB923C" />
+                <stop offset="100%" stop-color="#F97316" />
+              </linearGradient>
+              <clipPath id="${uid}-clip">
+                <circle cx="${center}" cy="${center}" r="${iconRadius}" />
+              </clipPath>
+            </defs>
+            <circle cx="${center}" cy="${center}" r="${iconRadius}" fill="url(#${uid}-bg)" />
+            ${
+              countLabel
+                ? `<text x="64" y="66" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="52">${countLabel}</text>`
+                : `<g clip-path="url(#${uid}-clip)"><g transform="translate(${left}, ${left}) scale(${innerScale})">${variant.renderGlyph()}</g></g>`
+            }
+            <!-- 底轨 -->
+            <circle cx="${center}" cy="${center}" r="${ringRadius}" fill="none" stroke="rgba(148, 163, 184, 0.34)" stroke-width="${strokeWidth}" />
+            <!-- 进度弧（行动橙高亮，与 Teal 底盘强对比） -->
+            <circle
+              cx="${center}"
+              cy="${center}"
+              r="${ringRadius}"
+              fill="none"
+              stroke="url(#${uid}-arc)"
+              stroke-width="${strokeWidth}"
+              stroke-linecap="round"
+              stroke-dasharray="${dashLength} ${circumference}"
+              transform="rotate(-90 ${center} ${center})"
+            />
+          </svg>
+        `;
+      }
+
+      const root = document.getElementById('cards-root');
+
+      VARIANTS.forEach((v) => {
+        const card = document.createElement('section');
+        card.className = 'card';
+        card.innerHTML = `
+          <div class="card-head">
+            <div>
+              <div class="card-title">${v.title}</div>
+              <div class="card-sub">${v.subtitle}</div>
+            </div>
+            <span class="badge">${v.badge}</span>
+          </div>
+
+          <div class="stage">
+            <div class="stage-item">
+              <div class="safe-wrap">
+                ${buildSquareLogoSvg(v, 96, 22, true)}
+              </div>
+              <span class="stage-label">128px 主体 + 圆形安全区</span>
+            </div>
+            <div class="stage-item">
+              ${buildActionIconSvg(v, 68, 'active', 68, null)}
+              <span class="stage-label">下载中 68% 效果</span>
+            </div>
+          </div>
+
+          <div class="desc-box">${v.desc}</div>
+
+          <!-- 浏览器插件栏对比 -->
+          <div class="section-block">
+            <div class="section-label">
+              <span>1. 浏览器插件栏（浅 / 深 工具栏）</span>
+              <span>16px 实寸 + 32px</span>
+            </div>
+
+            <div class="chrome-bar light">
+              <span class="chrome-url">bilibili.com/video/...</span>
+              <div class="toolbar-icons">
+                <span class="neighbor-dot" style="background:#3b82f6"></span>
+                <span class="neighbor-dot" style="background:#6366f1"></span>
+                ${buildActionIconSvg(v, 16, 'idle')}
+                ${buildActionIconSvg(v, 16, 'active', 68, null)}
+                ${buildActionIconSvg(v, 16, 'active', 42, '5')}
+              </div>
+            </div>
+
+            <div class="chrome-bar dark">
+              <span class="chrome-url">youtube.com/watch?v=...</span>
+              <div class="toolbar-icons">
+                <span class="neighbor-dot" style="background:#3b82f6"></span>
+                <span class="neighbor-dot" style="background:#6366f1"></span>
+                ${buildActionIconSvg(v, 16, 'idle')}
+                ${buildActionIconSvg(v, 16, 'active', 68, null)}
+                ${buildActionIconSvg(v, 16, 'active', 42, '5')}
+              </div>
+            </div>
+
+            <div class="state-strip">
+              <div class="state-cell">
+                ${buildActionIconSvg(v, 32, 'idle')}
+                <span>空闲</span>
+              </div>
+              <div class="state-cell">
+                ${buildActionIconSvg(v, 32, 'active', 68, null)}
+                <span>单任务</span>
+              </div>
+              <div class="state-cell">
+                ${buildActionIconSvg(v, 32, 'active', 42, '5')}
+                <span>多任务</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sidebar 顶部对比 -->
+          <div class="section-block">
+            <div class="section-label">
+              <span>2. Sidebar 顶部（亮 / 暗模式 1:1）</span>
+              <span>32×32 · 4px 圆角</span>
+            </div>
+
+            <div class="sidebar-mock">
+              <div class="sidebar-head">
+                <div class="brand-row">
+                  ${buildSquareLogoSvg(v, 32, 16, false)}
+                  <div>
+                    <div class="brand-name">CollectPlus</div>
+                    <div class="brand-sub">本地防失效收藏库</div>
+                  </div>
+                </div>
+                <span class="sync-pill"><span class="sync-dot"></span>同步中</span>
+              </div>
+              <div class="sidebar-nav">
+                <div class="nav-item active"><span>全部收藏</span><span class="nav-count">248</span></div>
+                <div class="nav-item"><span>未分类</span><span class="nav-count">14</span></div>
+              </div>
+            </div>
+
+            <div class="sidebar-mock dark">
+              <div class="sidebar-head">
+                <div class="brand-row">
+                  ${buildSquareLogoSvg(v, 32, 16, false)}
+                  <div>
+                    <div class="brand-name">CollectPlus</div>
+                    <div class="brand-sub">本地防失效收藏库</div>
+                  </div>
+                </div>
+                <span class="sync-pill"><span class="sync-dot"></span>同步中</span>
+              </div>
+              <div class="sidebar-nav">
+                <div class="nav-item active"><span>全部收藏</span><span class="nav-count">248</span></div>
+                <div class="nav-item"><span>未分类</span><span class="nav-count">14</span></div>
+              </div>
+            </div>
+          </div>
+        `;
+        root.appendChild(card);
+      });
+    </script>
+  </body>
+</html>

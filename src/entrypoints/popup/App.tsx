@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  BookmarkPlus,
   CheckCircle2,
   ExternalLink,
   FolderOpen,
@@ -9,6 +8,7 @@ import {
   Pin,
 } from 'lucide-react';
 import { getAllSiteAdapters } from '@/adapters/registry.ts';
+import { BrandLogo } from '@/components/BrandLogo.tsx';
 import { flattenFolderOptions } from '@/components/folder-options.ts';
 import {
   i18n,
@@ -400,9 +400,7 @@ export default function App() {
       {/* 顶部品牌栏 */}
       <header className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded bg-[var(--cp-accent)] text-[var(--cp-on-accent)]">
-            <BookmarkPlus className="h-4 w-4" />
-          </span>
+          <BrandLogo className="h-8 w-8 shrink-0" />
           <div>
             <h1 className="text-sm font-semibold leading-tight text-[var(--cp-text)]">
               CollectPlus

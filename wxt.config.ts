@@ -1,5 +1,6 @@
 import { defineConfig } from 'wxt';
 import tailwindcss from '@tailwindcss/vite';
+import { ACTION_ICON_PATHS } from './src/download/action-icon-paths.ts';
 
 const googleDriveClientId = process.env.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim();
 const extensionPublicKey = process.env.VITE_EXTENSION_PUBLIC_KEY?.trim();
@@ -51,6 +52,7 @@ export default defineConfig({
     },
     action: {
       default_title: 'CollectPlus',
+      default_icon: ACTION_ICON_PATHS,
     },
   },
 });

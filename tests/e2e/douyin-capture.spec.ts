@@ -187,7 +187,6 @@ test.describe('CollectPlus 抖音无弹窗采集、扩展图标环形进度与�
   test('快速连续收藏多条视频：无弹窗，扩展图标环形进度与计数从多条递减至单条（不显示数字1）再恢复默认', async ({
     context,
     serviceWorker,
-    extensionUrl,
     pageErrors,
   }) => {
     // 1. 纯逻辑状态验证：模拟抖音快速划过 10 个视频全部收藏时的计数与当前任务进度不变量
@@ -226,7 +225,18 @@ test.describe('CollectPlus 抖音无弹窗采集、扩展图标环形进度与�
       title: 'CollectPlus',
     });
 
-    // 2. 浏览器全链路验证：连续收藏 3 条视频并通过门控逐个放行下载，校验 Service Worker OffscreenCanvas 图标与标题状态流转
+    // 保留传给 Chrome 的原始帧，所有 setIcon 调用仍交由浏览器处理。
+    const applied = await serviceWorker.evaluateHandle(() => {
+      const icons: { active?: ImageData; idle?: string } = {};
+      const setIcon = chrome.action.setIcon.bind(chrome.action);
+      chrome.action.setIcon = (details, callback?: () => void) => {
+        const frames = details.imageData;
+        if (frames && !(frames instanceof ImageData)) icons.active = frames[16];
+        if (typeof details.path === 'object') icons.idle = details.path[16];
+        return setIcon(details).then(callback);
+      };
+      return icons;
+    });
     const videoIds = [
       '7490000000000000011',
       '7490000000000000012',
@@ -312,138 +322,30 @@ test.describe('CollectPlus 抖音无弹窗采集、扩展图标环形进度与�
         )
         .toBe('CollectPlus');
 
-      // 3. 像素级不变量校验：确认空闲态与活跃态中间 icon 与白色书签 1:1 尺寸完全一致、外圈圆形进度环与 icon 间有透明 1px 边距且四角透明
-      const checkPage = await context.newPage();
-      await checkPage.goto(extensionUrl('popup.html'));
-      const geometryCheck = await checkPage.evaluate(async () => {
-        const res = await fetch(chrome.runtime.getURL('icon/32.png'));
-        const bmp = await createImageBitmap(await res.blob());
-
-        const size = 32;
-        const center = size / 2;
-        const outerPad = Math.max(0.2, size * 0.008);
-        const outerRadius = center - outerPad;
-        const strokeWidth = Math.max(1.25, size * 0.0625);
-        const ringRadius = outerRadius - strokeWidth / 2;
-        const ringInnerRadius = outerRadius - strokeWidth;
-        const ringGap = Math.max(1, size * 0.05);
-        const iconRadius = Math.max(2, ringInnerRadius - ringGap);
-        const iconDiameter = iconRadius * 2;
-        const left = center - iconRadius;
-        const cornerRadius = iconDiameter * 0.24;
-
-        // 复现空闲态（Idle）工具栏图标：尺寸锁定为 iconDiameter，内部 1:1 保留书签
-        const idleCanvas = new OffscreenCanvas(size, size);
-        const idleCtx = idleCanvas.getContext('2d')!;
-        idleCtx.beginPath();
-        idleCtx.roundRect(left, left, iconDiameter, iconDiameter, cornerRadius);
-        idleCtx.fillStyle = '#3a359e';
-        idleCtx.fill();
-        idleCtx.save();
-        idleCtx.beginPath();
-        idleCtx.roundRect(left, left, iconDiameter, iconDiameter, cornerRadius);
-        idleCtx.clip();
-        idleCtx.drawImage(bmp, 0, 0, size, size);
-        idleCtx.restore();
-        const idleImg = idleCtx.getImageData(0, 0, size, size);
-
-        // 复现活跃态（Active）工具栏图标：中间圆形 icon 保持同直径 iconDiameter 与 1:1 书签，外圈 1px 边距外绘制圆形进度环
-        const activeCanvas = new OffscreenCanvas(size, size);
-        const ctx = activeCanvas.getContext('2d')!;
-        ctx.beginPath();
-        ctx.arc(center, center, iconRadius, 0, Math.PI * 2);
-        ctx.fillStyle = '#3a359e';
-        ctx.fill();
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(center, center, iconRadius, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(bmp, 0, 0, size, size);
-        ctx.restore();
-
-        ctx.beginPath();
-        ctx.arc(center, center, ringRadius, -Math.PI / 2, 0, false);
-        ctx.lineWidth = strokeWidth;
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = '#06b6d4';
-        ctx.stroke();
-
-        const activeImg = ctx.getImageData(0, 0, size, size);
-        const pixelAt = (img: ImageData, x: number, y: number) => {
-          const i = (y * size + x) * 4;
-          return {
-            r: img.data[i] ?? 0,
-            g: img.data[i + 1] ?? 0,
-            b: img.data[i + 2] ?? 0,
-            a: img.data[i + 3] ?? 0,
-          };
-        };
-
-        const measureWhiteMarkBounds = (img: ImageData) => {
-          let minX = size;
-          let maxX = 0;
-          let minY = size;
-          let maxY = 0;
-          for (let y = 0; y < size; y += 1) {
-            for (let x = 0; x < size; x += 1) {
-              const p = pixelAt(img, x, y);
-              if (p.a > 200 && p.r > 210 && p.g > 210 && p.b > 210) {
-                minX = Math.min(minX, x);
-                maxX = Math.max(maxX, x);
-                minY = Math.min(minY, y);
-                maxY = Math.max(maxY, y);
-              }
-            }
-          }
-          return { minX, maxX, minY, maxY };
-        };
-
-        const idleMark = measureWhiteMarkBounds(idleImg);
-        const activeMark = measureWhiteMarkBounds(activeImg);
-
-        // 外圈顶部进度弧（距圆心 ~14.7px，y=1）呈高对比度青色
-        const topRingPixel = pixelAt(activeImg, 18, 1);
-        const topEdgeCyan =
-          topRingPixel.a > 180 && topRingPixel.g > topRingPixel.r;
-
-        // 校验外圈进度环与内部圆形 icon 之间的 1px 透明边距（距圆心 ~13px，介于 iconRadius=12.14 与 ringInnerRadius=13.74 之间）
-        const gapPoints: readonly [number, number][] = [
-          [16, 3],
-          [28, 16],
-          [16, 28],
-          [3, 16],
-        ];
-        const gapTransparent = gapPoints.every(
-          ([x, y]) => pixelAt(activeImg, x, y).a < 60,
-        );
-
-        // 校验四角 (2,2)/(29,2)/(2,29)/(29,29) 在空闲态和活跃态均透明（圆形进度外轮廓无方角）
-        const cornerPoints: readonly [number, number][] = [
-          [2, 2],
-          [29, 2],
-          [2, 29],
-          [29, 29],
-        ];
-        const activeCornersTransparent = cornerPoints.every(
-          ([x, y]) => pixelAt(activeImg, x, y).a === 0,
-        );
-
-        bmp.close();
+      const pixels = await applied.evaluate(async ({ active, idle }) => {
+        if (!active || !idle) throw new Error('Missing toolbar icon frame');
+        const bitmap = await createImageBitmap(await (await fetch(idle)).blob());
+        const ctx = new OffscreenCanvas(16, 16).getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const centerColumn = (frame: ImageData) =>
+          Array.from({ length: 16 }, (_, y) => frame.data[(y * 16 + 8) * 4 + 3]);
         return {
-          idleMark,
-          activeMark,
-          topEdgeCyan,
-          gapTransparent,
-          activeCornersTransparent,
+          idle: centerColumn(ctx.getImageData(0, 0, 16, 16)),
+          active: centerColumn(active),
+          corner: active.data[3],
+          top: Array.from(active.data.slice(8 * 4, 8 * 4 + 3)),
         };
       });
-      await checkPage.close();
-
-      expect(geometryCheck.activeMark).toEqual(geometryCheck.idleMark);
-      expect(geometryCheck.topEdgeCyan).toBe(true);
-      expect(geometryCheck.gapTransparent).toBe(true);
-      expect(geometryCheck.activeCornersTransparent).toBe(true);
+      expect(pixels.idle.every((alpha) => alpha !== undefined && alpha > 190)).toBe(true);
+      expect(pixels.corner).toBe(0);
+      expect(pixels.active[0]).toBeGreaterThan(170);
+      expect(pixels.active[15]).toBeGreaterThan(150);
+      expect(pixels.active[1]).toBeLessThan(24);
+      expect(pixels.active[14]).toBeLessThan(24);
+      expect(pixels.active[3]).toBeGreaterThan(220);
+      expect(pixels.top[2]!).toBeGreaterThan(pixels.top[0]! + 100);
+      await applied.dispose();
 
       expect(pageErrors).toEqual([]);
     } finally {
