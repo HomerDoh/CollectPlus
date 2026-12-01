@@ -4,8 +4,10 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
   CloudOff,
+  Ellipsis,
   Film,
   Folder,
   FolderOpen,
@@ -23,13 +25,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { getAllSiteAdapters } from '@/adapters/registry.ts';
 import { BrandLogo } from '@/components/BrandLogo.tsx';
 import { i18n } from '@/i18n/index.ts';
 import { setThemeMode, useTheme, type ThemeMode } from '@/theme/index.ts';
 import {
   getItemFolderIds,
   isAutoSyncExcluded,
+  isNsfwPlatform,
   type CollectionItemRecord,
   type FolderNode,
   type PlatformId,
@@ -46,6 +48,9 @@ export type SidebarSyncStatus = 'syncing' | 'failed';
 export type MediaKindFilter = 'all' | 'video' | 'image_text';
 export type PlatformFilter = 'all' | PlatformId;
 
+/** 侧边栏来源平台折叠时最多展示的平台数（不含「全部」） */
+const MAX_VISIBLE_PLATFORMS = 7;
+
 export interface SidebarTreeProps {
   items: readonly CollectionItemRecord[];
   folders: readonly FolderNode[];
@@ -53,6 +58,8 @@ export interface SidebarTreeProps {
   selectedFolderId: string | null;
   mediaKindFilter: MediaKindFilter;
   platformFilter: PlatformFilter;
+  /** 开启 NSFW 过滤时隐藏来源平台中的色情网站标签 */
+  hideNsfwPlatforms?: boolean;
   isSettingsOpen: boolean;
   syncStatus: SidebarSyncStatus;
   onSelectView: (view: QuickNavView) => void;
@@ -109,6 +116,7 @@ export function SidebarTree({
   selectedFolderId,
   mediaKindFilter,
   platformFilter,
+  hideNsfwPlatforms = false,
   isSettingsOpen,
   syncStatus,
   onSelectView,
@@ -135,6 +143,7 @@ export function SidebarTree({
   const [submitting, setSubmitting] = useState(false);
   const [syncTipOpen, setSyncTipOpen] = useState(false);
   const [moreNavExpanded, setMoreNavExpanded] = useState(false);
+  const [platformsExpanded, setPlatformsExpanded] = useState(false);
   const { mode: themeMode } = useTheme();
 
   // 计算快捷视图计数与每个文件夹含子级去重计数（支持单条目同时属于多个文件夹）
@@ -799,61 +808,100 @@ export function SidebarTree({
               aria-label={i18n.t('sidebar.platformFilterAria')}
             >
               {(() => {
-                const seen = new Set<string>();
-                const options: Array<{ value: PlatformFilter; label: string }> = [
-                  { value: 'all', label: i18n.t('common.all') },
-                ];
-                for (const adapter of getAllSiteAdapters()) {
-                  seen.add(adapter.id);
-                  options.push({
-                    value: adapter.id,
-                    label: platformMeta(adapter.id).label,
-                  });
-                }
-                // 动态补充通用网页与任意已采集自定义 Recipe 站点
-                for (const item of items) {
-                  if (item.deletedAt != null || seen.has(item.platform)) {
-                    continue;
+                const seen = new Set<PlatformId>();
+                const platformOptions: Array<{ value: PlatformId; label: string }> =
+                  [];
+                const addPlatform = (platform: PlatformId) => {
+                  if (
+                    seen.has(platform) ||
+                    (hideNsfwPlatforms && isNsfwPlatform(platform))
+                  ) {
+                    return;
                   }
-                  seen.add(item.platform);
-                  options.push({
-                    value: item.platform,
+                  seen.add(platform);
+                  platformOptions.push({
+                    value: platform,
                     label:
-                      item.platform === 'web'
+                      platform === 'web'
                         ? i18n.t('platform.web')
-                        : platformMeta(item.platform).label,
+                        : platformMeta(platform).label,
                   });
+                };
+                // 仅展示库中实际有内容的平台；内容为空时不展示任何平台标签
+                for (const item of items) {
+                  if (item.deletedAt == null) {
+                    addPlatform(item.platform);
+                  }
                 }
-                if (
-                  platformFilter !== 'all' &&
-                  !seen.has(platformFilter)
-                ) {
-                  options.push({
-                    value: platformFilter,
-                    label:
-                      platformFilter === 'web'
-                        ? i18n.t('platform.web')
-                        : platformMeta(platformFilter).label,
-                  });
+                if (platformFilter !== 'all') {
+                  addPlatform(platformFilter);
                 }
-                return options;
-              })().map((opt) => {
-                const active = platformFilter === opt.value;
-                return (
+                platformOptions.sort((a, b) =>
+                  a.label.localeCompare(b.label, 'zh-CN'),
+                );
+
+                const hiddenOptions =
+                  platformOptions.slice(MAX_VISIBLE_PLATFORMS);
+                const visibleOptions = platformsExpanded
+                  ? platformOptions
+                  : platformOptions.slice(0, MAX_VISIBLE_PLATFORMS);
+                const hiddenActive =
+                  !platformsExpanded &&
+                  hiddenOptions.some((opt) => opt.value === platformFilter);
+
+                const chipClass = (active: boolean) =>
+                  `rounded border px-2 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'border-[var(--cp-accent)] bg-[var(--cp-active)] text-[var(--cp-text-active)] font-semibold'
+                      : 'border-[var(--cp-border)] bg-[var(--cp-surface)] text-[var(--cp-text-secondary)] hover:border-[var(--cp-border-strong)] hover:text-[var(--cp-text)]'
+                  }`;
+
+                const renderOption = (value: PlatformFilter, label: string) => (
                   <button
-                    key={opt.value}
+                    key={value}
                     type="button"
-                    onClick={() => onSelectPlatform(opt.value)}
-                    className={`rounded border px-2 py-1 text-[11px] font-medium transition ${
-                      active
-                        ? 'border-[var(--cp-accent)] bg-[var(--cp-active)] text-[var(--cp-text-active)] font-semibold'
-                        : 'border-[var(--cp-border)] bg-[var(--cp-surface)] text-[var(--cp-text-secondary)] hover:border-[var(--cp-border-strong)] hover:text-[var(--cp-text)]'
-                    }`}
+                    onClick={() => onSelectPlatform(value)}
+                    className={chipClass(platformFilter === value)}
                   >
-                    {opt.label}
+                    {label}
                   </button>
                 );
-              })}
+
+                const toggleLabel = platformsExpanded
+                  ? i18n.t('sidebar.platformShowLess')
+                  : i18n.t('sidebar.platformShowMore', {
+                      count: hiddenOptions.length,
+                    });
+
+                return (
+                  <>
+                    {renderOption('all', i18n.t('common.all'))}
+                    {visibleOptions.map((opt) =>
+                      renderOption(opt.value, opt.label),
+                    )}
+                    {hiddenOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setPlatformsExpanded((prev) => !prev)}
+                        aria-label={toggleLabel}
+                        aria-expanded={platformsExpanded}
+                        title={
+                          platformsExpanded
+                            ? toggleLabel
+                            : hiddenOptions.map((opt) => opt.label).join(' / ')
+                        }
+                        className={`inline-flex items-center justify-center ${chipClass(hiddenActive)}`}
+                      >
+                        {platformsExpanded ? (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                          <Ellipsis className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </section>

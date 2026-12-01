@@ -1,4 +1,4 @@
-import type { BrowserContext, CDPSession, Route } from '@playwright/test';
+import type { BrowserContext, CDPSession, Page, Route } from '@playwright/test';
 import {
   BufferTarget,
   EncodedAudioPacketSource,
@@ -23,6 +23,16 @@ const MINIMAL_AVC_KEYFRAME = new Uint8Array([
 ]);
 const MINIMAL_AAC_DESCRIPTION = new Uint8Array([0x12, 0x10]);
 const MINIMAL_AAC_FRAME = new Uint8Array([0x21, 0x10, 0x04, 0x60, 0x8c, 0x1c]);
+
+/** NSFW 过滤默认开启会隐藏色情平台条目与标签；验证这些平台前先关闭 */
+async function disableNsfwFilter(libraryPage: Page): Promise<void> {
+  await libraryPage.getByRole('button', { name: '设置', exact: true }).click();
+  const nsfwSwitch = libraryPage.getByRole('switch', { name: 'NSFW 内容过滤' });
+  await expect(nsfwSwitch).toHaveAttribute('aria-checked', 'true');
+  await nsfwSwitch.click();
+  await expect(nsfwSwitch).toHaveAttribute('aria-checked', 'false');
+  await libraryPage.getByRole('button', { name: '全部收藏' }).first().click();
+}
 
 let cachedMediaPromise: Promise<{
   videoMp4: Buffer;
@@ -445,6 +455,7 @@ test.describe('YouTube / X / XVideos / Pornhub 独立收藏插件全链路 E2E �
 
       const libraryPage = await context.newPage();
       await libraryPage.goto(extensionUrl('library.html'));
+      await disableNsfwFilter(libraryPage);
       await expect(libraryPage.getByText(title)).toBeVisible({
         timeout: 20_000,
       });
@@ -551,6 +562,7 @@ test.describe('YouTube / X / XVideos / Pornhub 独立收藏插件全链路 E2E �
 
       const libraryPage = await context.newPage();
       await libraryPage.goto(extensionUrl('library.html'));
+      await disableNsfwFilter(libraryPage);
       await expect(libraryPage.getByText(title)).toBeVisible({
         timeout: 20_000,
       });

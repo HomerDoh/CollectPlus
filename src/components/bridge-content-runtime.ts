@@ -1514,6 +1514,7 @@ export async function createBridgeContentRuntime(
     },
     onRefreshFolders: () => {
       void folderController.refreshFolders();
+      void folderController.refreshAutoFolderPreview(inspectCurrentPayload);
     },
   };
 

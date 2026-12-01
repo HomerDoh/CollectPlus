@@ -78,6 +78,7 @@ import {
   getItemFolderIds,
   isAutoSyncExcluded,
   isNsfwItem,
+  isNsfwPlatform,
   type AutoSyncExclusionReason,
   type CollectionItemRecord,
   type FolderAutoRule,
@@ -1735,6 +1736,17 @@ export default function App() {
     [items, preferences.nsfwFilterEnabled],
   );
 
+  // 开启 NSFW 过滤后色情平台标签被隐藏，若当前正选中该平台则回退到「全部」
+  useEffect(() => {
+    if (
+      preferences.nsfwFilterEnabled &&
+      platformFilter !== 'all' &&
+      isNsfwPlatform(platformFilter)
+    ) {
+      setPlatformFilter('all');
+    }
+  }, [preferences.nsfwFilterEnabled, platformFilter]);
+
   const filteredItems = useMemo(() => {
     // 显式依赖 searchIndexVersion，确保条目内容变化后搜索结果即时刷新
     void searchIndexVersion;
@@ -2143,6 +2155,7 @@ export default function App() {
         selectedFolderId={selectedFolderId}
         mediaKindFilter={mediaKindFilter}
         platformFilter={platformFilter}
+        hideNsfwPlatforms={preferences.nsfwFilterEnabled}
         isSettingsOpen={activePage === 'settings'}
         syncStatus={sidebarSyncStatus}
         onSelectView={(view) => {

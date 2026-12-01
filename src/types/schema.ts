@@ -321,10 +321,22 @@ export function isAutoSyncExcluded(
 
 const NSFW_HOSTS = ['xvideos.com', 'pornhub.com'];
 
-/** 判断条目是否属于 NSFW 内容（来源域名含子域名，或带 NSFW 标签，不区分大小写） */
+/** 色情网站对应的平台 ID；开启 NSFW 过滤时在侧边栏来源平台中隐藏 */
+export const NSFW_PLATFORM_IDS: readonly PlatformId[] = ['xvideos', 'pornhub'];
+
+/** 判断平台 ID 是否为色情网站平台 */
+export function isNsfwPlatform(platform: PlatformId): boolean {
+  return NSFW_PLATFORM_IDS.includes(platform);
+}
+
+/** 判断条目是否属于 NSFW 内容（色情平台、来源域名含子域名，或带 NSFW 标签，不区分大小写） */
 export function isNsfwItem(
-  item: Pick<CollectionItemMeta, 'sourceUrl' | 'tags'>,
+  item: Pick<CollectionItemMeta, 'sourceUrl' | 'tags'> &
+    Partial<Pick<CollectionItemMeta, 'platform'>>,
 ): boolean {
+  if (item.platform !== undefined && isNsfwPlatform(item.platform)) {
+    return true;
+  }
   if (item.tags.some((tag) => tag.trim().toLowerCase() === 'nsfw')) {
     return true;
   }
@@ -585,7 +597,7 @@ export interface UserPreferences {
   floatingButtonEnabled: boolean;
   /** 原站原生收藏时是否显示 5 秒取消本地持久化提示 Toast（默认开启） */
   nativeCollectToastEnabled: boolean;
-  /** NSFW 内容过滤（默认关闭）：开启后管理台隐藏 xvideos/pornhub 来源或带 NSFW 标签的条目 */
+  /** NSFW 内容过滤（默认开启）：隐藏色情网站来源或带 NSFW 标签的条目，以及侧边栏中的色情平台标签 */
   nsfwFilterEnabled: boolean;
   /** 自动同步全部收藏（默认关闭，跨平台全量同步总开关） */
   autoSyncAllCollections: boolean;

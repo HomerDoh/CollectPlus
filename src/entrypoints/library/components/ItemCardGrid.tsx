@@ -1,5 +1,6 @@
 import {
   ArrowDownWideNarrow,
+  BookmarkPlus,
   Check,
   CheckSquare,
   CloudOff,
@@ -9,7 +10,6 @@ import {
   FolderPlus,
   HardDrive,
   Images,
-  Inbox,
   LayoutGrid,
   List,
   RotateCcw,
@@ -373,17 +373,28 @@ export function ItemCardGrid({
       {/* 内容展示区 */}
       <div className="flex-1 overflow-y-auto px-6 py-5">
         {items.length === 0 ? (
-          <div className="mx-auto mt-12 flex max-w-md flex-col items-center justify-center rounded-md border border-dashed border-[var(--cp-border-strong)] bg-[var(--cp-surface)] px-8 py-12 text-center">
-            <span className="inline-flex h-12 w-12 items-center justify-center rounded-md bg-[var(--cp-muted)] text-[var(--cp-text-muted)]">
-              {isTrashView ? (
-                <Trash2 className="h-6 w-6" />
+          <div
+            data-testid="library-empty-state"
+            className="mx-auto mt-20 flex max-w-sm flex-col items-center text-center"
+          >
+            <span
+              className={`inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-md ${
+                hasActiveFilters || isTrashView || isExcludedView
+                  ? 'bg-[var(--cp-muted)] text-[var(--cp-text-muted)]'
+                  : 'bg-[var(--cp-active)] text-[var(--cp-text-active)]'
+              }`}
+            >
+              {hasActiveFilters ? (
+                <Search className="h-7 w-7" />
+              ) : isTrashView ? (
+                <Trash2 className="h-7 w-7" />
               ) : isExcludedView ? (
-                <CloudOff className="h-6 w-6" />
+                <CloudOff className="h-7 w-7" />
               ) : (
-                <Inbox className="h-6 w-6" />
+                <BookmarkPlus className="h-7 w-7" />
               )}
             </span>
-            <h3 className="mt-4 text-sm font-semibold text-[var(--cp-text)]">
+            <h3 className="mt-5 text-base font-semibold text-[var(--cp-text)]">
               {hasActiveFilters
                 ? i18n.t('grid.emptyFilteredTitle')
                 : isTrashView
@@ -392,7 +403,7 @@ export function ItemCardGrid({
                     ? i18n.t('grid.emptyExcludedTitle')
                     : i18n.t('grid.emptyAllTitle')}
             </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--cp-text-muted)]">
+            <p className="mt-2 text-sm leading-relaxed text-[var(--cp-text-muted)]">
               {hasActiveFilters
                 ? i18n.t('grid.emptyFilteredDesc')
                 : isTrashView
@@ -405,7 +416,7 @@ export function ItemCardGrid({
               <button
                 type="button"
                 onClick={onResetFilters}
-                className="mt-4 inline-flex items-center gap-1.5 rounded bg-[var(--cp-accent)] px-3.5 py-2 text-xs font-semibold text-[var(--cp-on-accent)] transition hover:bg-[var(--cp-accent-hover)]"
+                className="mt-5 inline-flex items-center gap-1.5 rounded bg-[var(--cp-accent)] px-3.5 py-2 text-xs font-semibold text-[var(--cp-on-accent)] transition hover:bg-[var(--cp-accent-hover)]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>{i18n.t('grid.resetFiltersBtn')}</span>

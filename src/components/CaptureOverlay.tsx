@@ -1,16 +1,14 @@
 /**
  * CollectPlus 页面 Shadow DOM 浮层组件：
- * - 左下角轻悬浮采集按钮（支持折叠与加载防重）；
+ * - 悬浮采集图标（默认右上角，可拖动并记忆位置；悬停展开、移开收起；加载防重）；
  * - 首次进入已登录站点时的全量收藏同步询问卡片与同步进度/风控兜底横幅。
  */
 
 import {
   AlertTriangle,
   BookmarkPlus,
-  Check,
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
   Clock,
   CloudOff,
   ExternalLink,
@@ -22,15 +20,55 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { i18n, initI18n, useI18nLocale } from '@/i18n/index.ts';
 import { formatBytes } from '../entrypoints/library/utils/format.ts';
 import type { AutoSyncExclusionReason, FolderNode } from '../types/schema.ts';
+import {
+  clampFabPosition,
+  DEFAULT_FAB_POSITION,
+  FAB_ICON_SIZE,
+  fabPositionFromPoint,
+  loadFabPosition,
+  saveFabPosition,
+  subscribeFabPosition,
+  type FabPosition,
+  type ViewportSize,
+} from './fab-position.ts';
 import { flattenFolderOptions } from './folder-options.ts';
 import type { NativeCollectToastState } from './native-collect-buffer.ts';
 
 /** 视频过大提示弹窗自动消失时间（毫秒） */
 const OVERSIZED_PROMPT_AUTO_DISMISS_MS = 5000;
+
+/** 指针移动超过该距离（px）才视为拖动，避免点击时轻微抖动被误判 */
+const FAB_DRAG_THRESHOLD = 4;
+
+interface FabDragState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  /** 指针相对图标左上角的偏移 */
+  offsetX: number;
+  offsetY: number;
+  moved: boolean;
+}
+
+function readViewport(): ViewportSize {
+  const root = document.documentElement;
+  return {
+    width: root.clientWidth || window.innerWidth,
+    height: root.clientHeight || window.innerHeight,
+  };
+}
 
 /** 首次进入已登录网页时的全量同步询问弹窗状态 */
 export interface SyncPromptState {
@@ -73,6 +111,8 @@ export interface CaptureOverlaySnapshot {
   autoClassifyEnabled?: boolean;
   /** 当前页面会话级前置锁定的目标文件夹（undefined = 自动分类，null = 显式未分类） */
   sessionFolderId?: string | null;
+  /** 当前页面作品自动分类的预测目标文件夹名称（null = 未找到合适文件夹，归入未分类） */
+  autoFolderPreviewName?: string | null;
 }
 
 /** 轻量外部状态存储接口，供 Content Script 驱动 React Shadow DOM 渲染 */
@@ -119,27 +159,32 @@ export function CaptureOverlay({ store, actions }: CaptureOverlayProps) {
     oversizedPrompt = null,
     nativeCollectToast = null,
     folders = [],
-    autoClassifyEnabled = true,
     sessionFolderId = undefined,
+    autoFolderPreviewName = null,
   } = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const [fabCollapsed, setFabCollapsed] = useState(false);
-  const [folderMenuOpen, setFolderMenuOpen] = useState(false);
+  const [fabHovered, setFabHovered] = useState(false);
+  const [fabDragging, setFabDragging] = useState(false);
+  const [fabPosition, setFabPosition] =
+    useState<FabPosition>(DEFAULT_FAB_POSITION);
+  const [viewport, setViewport] = useState<ViewportSize>(readViewport);
+  const fabDragRef = useRef<FabDragState | null>(null);
+  const suppressFabClickRef = useRef(false);
+  const [folderSelectFocused, setFolderSelectFocused] = useState(false);
   const [dontRemindAccount, setDontRemindAccount] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(5);
   const [nativeToastSeconds, setNativeToastSeconds] = useState(5);
-  const folderWrapRef = useRef<HTMLDivElement | null>(null);
 
   const flatFolders = useMemo(() => flattenFolderOptions(folders), [folders]);
-  const sessionFolderLabel = useMemo(() => {
-    if (sessionFolderId === undefined) {
-      return i18n.t('overlay.fabFolderAutoShort');
-    }
-    if (sessionFolderId === null) {
-      return i18n.t('overlay.fabFolderUncategorizedShort');
-    }
-    const found = folders.find((f) => f.id === sessionFolderId);
-    return found ? found.name : i18n.t('overlay.fabFolderAutoShort');
-  }, [folders, sessionFolderId]);
+  const selectedSessionFolder =
+    typeof sessionFolderId === 'string'
+      ? folders.find((f) => f.id === sessionFolderId)
+      : undefined;
+  const sessionFolderLabel = selectedSessionFolder
+    ? selectedSessionFolder.name
+    : i18n.t('overlay.fabFolderAutoShort');
+  const autoFolderOptionLabel = i18n.t('overlay.fabFolderOptionAutoTarget', {
+    folder: autoFolderPreviewName ?? i18n.t('overlay.fabFolderUncategorizedShort'),
+  });
 
   const oversizedPromptId = oversizedPrompt?.id ?? null;
   const nativeToastId = nativeCollectToast?.id ?? null;
@@ -168,30 +213,6 @@ export function CaptureOverlay({ store, actions }: CaptureOverlayProps) {
       window.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [syncPromptAccountKey, actions]);
-
-  useEffect(() => {
-    if (!folderMenuOpen) {
-      return;
-    }
-    const handlePointerDown = (event: MouseEvent) => {
-      const path =
-        typeof event.composedPath === 'function' ? event.composedPath() : [];
-      if (folderWrapRef.current && !path.includes(folderWrapRef.current)) {
-        setFolderMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setFolderMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', handlePointerDown, true);
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown, true);
-      window.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [folderMenuOpen]);
 
   useEffect(() => {
     if (!oversizedPromptId) {
@@ -238,6 +259,129 @@ export function CaptureOverlay({ store, actions }: CaptureOverlayProps) {
       clearInterval(tickInterval);
     };
   }, [nativeToastId, nativeToastPaused, nativeToastRemainingMs]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadFabPosition().then((saved) => {
+      if (!cancelled && saved && !fabDragRef.current) {
+        setFabPosition(saved);
+      }
+    });
+    const unsubscribe = subscribeFabPosition((next) => {
+      if (!fabDragRef.current) {
+        setFabPosition(next);
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleResize = () => setViewport(readViewport());
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
+
+  const placedFabPosition = clampFabPosition(fabPosition, viewport);
+  // 原生下拉框展开期间鼠标可能移出浮层，以聚焦状态保持展开
+  const fabExpanded = (fabHovered || folderSelectFocused) && !fabDragging;
+  const fabWrapStyle: CSSProperties =
+    placedFabPosition.anchor === 'right'
+      ? { right: placedFabPosition.inset, top: placedFabPosition.top }
+      : { left: placedFabPosition.inset, top: placedFabPosition.top };
+  const fabWrapClassName = [
+    'cp-fab-wrap',
+    `cp-fab-wrap--${placedFabPosition.anchor}`,
+    fabExpanded ? 'cp-fab-wrap--expanded' : '',
+    fabDragging ? 'cp-fab-wrap--dragging' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const handleFabPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    suppressFabClickRef.current = false;
+    if (event.button !== 0) {
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    // 贴靠右侧时图标位于按钮最右端，贴靠左侧时位于最左端
+    const iconLeft =
+      placedFabPosition.anchor === 'right'
+        ? rect.right - FAB_ICON_SIZE
+        : rect.left;
+    fabDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      offsetX: Math.min(Math.max(event.clientX - iconLeft, 0), FAB_ICON_SIZE),
+      offsetY: Math.min(Math.max(event.clientY - rect.top, 0), FAB_ICON_SIZE),
+      moved: false,
+    };
+  };
+
+  const fabPositionFromPointer = (
+    drag: FabDragState,
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ): FabPosition => {
+    const nextViewport = readViewport();
+    setViewport(nextViewport);
+    return fabPositionFromPoint(
+      event.clientX - drag.offsetX,
+      event.clientY - drag.offsetY,
+      nextViewport,
+    );
+  };
+
+  const handleFabPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = fabDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    if (!drag.moved) {
+      const distance = Math.hypot(
+        event.clientX - drag.startX,
+        event.clientY - drag.startY,
+      );
+      if (distance < FAB_DRAG_THRESHOLD) {
+        return;
+      }
+      drag.moved = true;
+      setFabDragging(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    setFabPosition(fabPositionFromPointer(drag, event));
+  };
+
+  const handleFabPointerEnd = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = fabDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    fabDragRef.current = null;
+    if (!drag.moved) {
+      return;
+    }
+    suppressFabClickRef.current = true;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const finalPosition = fabPositionFromPointer(drag, event);
+    setFabPosition(finalPosition);
+    setFabDragging(false);
+    void saveFabPosition(finalPosition);
+  };
+
+  const handleFabClick = () => {
+    if (suppressFabClickRef.current) {
+      suppressFabClickRef.current = false;
+      return;
+    }
+    actions.onTriggerCapture();
+  };
 
   if (
     !floatingButtonEnabled &&
@@ -681,171 +825,77 @@ export function CaptureOverlay({ store, actions }: CaptureOverlayProps) {
       )}
 
       {floatingButtonEnabled && (
-        <div className="cp-fab-wrap">
-          {fabCollapsed ? (
-            <button
-              type="button"
-              className="cp-fab-mini-btn"
-              title={i18n.t('overlay.fabExpandTitle')}
-              aria-label={i18n.t('overlay.fabExpandAria')}
-              onClick={() => setFabCollapsed(false)}
-            >
+        <div
+          className={fabWrapClassName}
+          style={fabWrapStyle}
+          data-testid="cp-fab-wrap"
+          onMouseEnter={() => {
+            setFabHovered(true);
+            // 原生下拉框打开后内容不会实时刷新，悬停展开时提前拉取目录与自动分类预测
+            actions.onRefreshFolders?.();
+          }}
+          onMouseLeave={() => setFabHovered(false)}
+        >
+          <button
+            type="button"
+            className="cp-fab-btn"
+            title={fabDragging ? undefined : i18n.t('overlay.fabCaptureTitle')}
+            disabled={isCapturing}
+            onClick={handleFabClick}
+            onPointerDown={handleFabPointerDown}
+            onPointerMove={handleFabPointerMove}
+            onPointerUp={handleFabPointerEnd}
+            onPointerCancel={handleFabPointerEnd}
+          >
+            <span className="cp-fab-icon-badge" aria-hidden="true">
               {isCapturing ? (
-                <Loader2 size={16} className="cp-spin" />
+                <Loader2 size={14} className="cp-spin" />
               ) : (
-                <BookmarkPlus size={16} />
+                <BookmarkPlus size={14} />
               )}
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="cp-fab-btn"
-                title={i18n.t('overlay.fabCaptureTitle')}
-                disabled={isCapturing}
-                onClick={actions.onTriggerCapture}
+            </span>
+            <span className="cp-fab-label">
+              {isCapturing
+                ? i18n.t('overlay.fabCapturing')
+                : i18n.t('overlay.fabCapture')}
+            </span>
+          </button>
+          {actions.onSelectSessionFolder && (
+            <div className="cp-fab-folder-wrap">
+              <span
+                className={`cp-fab-folder-btn${
+                  selectedSessionFolder ? ' cp-fab-folder-btn--locked' : ''
+                }`}
+                data-testid="cp-fab-folder-btn"
+                aria-hidden="true"
               >
-                <span className="cp-fab-icon-badge" aria-hidden="true">
-                  {isCapturing ? (
-                    <Loader2 size={14} className="cp-spin" />
-                  ) : (
-                    <BookmarkPlus size={14} />
-                  )}
-                </span>
-                <span>
-                  {isCapturing
-                    ? i18n.t('overlay.fabCapturing')
-                    : i18n.t('overlay.fabCapture')}
-                </span>
-                <span className="cp-fab-kbd">Alt+S</span>
-              </button>
-              {actions.onSelectSessionFolder && (
-                <div className="cp-fab-folder-wrap" ref={folderWrapRef}>
-                  <button
-                    type="button"
-                    className={`cp-fab-folder-btn${
-                      sessionFolderId !== undefined
-                        ? ' cp-fab-folder-btn--locked'
-                        : ''
-                    }`}
-                    data-testid="cp-fab-folder-btn"
-                    title={i18n.t('overlay.fabFolderBtnTitle')}
-                    aria-expanded={folderMenuOpen}
-                    onClick={() => {
-                      const nextOpen = !folderMenuOpen;
-                      setFolderMenuOpen(nextOpen);
-                      if (nextOpen) {
-                        actions.onRefreshFolders?.();
-                      }
-                    }}
-                  >
-                    {sessionFolderId === undefined ? (
-                      <Sparkles size={12} />
-                    ) : (
-                      <Folder size={12} />
-                    )}
-                    <span className="cp-fab-folder-name">
-                      {sessionFolderLabel}
-                    </span>
-                    <ChevronDown size={11} />
-                  </button>
-                  {folderMenuOpen && (
-                    <div
-                      className="cp-fab-folder-popover"
-                      role="menu"
-                      data-testid="cp-fab-folder-popover"
-                    >
-                      <div className="cp-fab-folder-popover-head">
-                        {i18n.t('overlay.fabFolderPopoverTitle')}
-                      </div>
-                      <div className="cp-fab-folder-popover-list">
-                        <button
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={sessionFolderId === undefined}
-                          data-testid="cp-fab-folder-opt-auto"
-                          className={`cp-fab-folder-opt${
-                            sessionFolderId === undefined
-                              ? ' cp-fab-folder-opt--active'
-                              : ''
-                          }`}
-                          onClick={() => {
-                            actions.onSelectSessionFolder?.(undefined);
-                            setFolderMenuOpen(false);
-                          }}
-                        >
-                          <Sparkles size={12} />
-                          <span className="cp-fab-folder-opt-label">
-                            {autoClassifyEnabled
-                              ? i18n.t('overlay.fabFolderOptionAuto')
-                              : i18n.t('overlay.fabFolderOptionDefault')}
-                          </span>
-                          {sessionFolderId === undefined && <Check size={12} />}
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={sessionFolderId === null}
-                          data-testid="cp-fab-folder-opt-uncategorized"
-                          className={`cp-fab-folder-opt${
-                            sessionFolderId === null
-                              ? ' cp-fab-folder-opt--active'
-                              : ''
-                          }`}
-                          onClick={() => {
-                            actions.onSelectSessionFolder?.(null);
-                            setFolderMenuOpen(false);
-                          }}
-                        >
-                          <Folder size={12} />
-                          <span className="cp-fab-folder-opt-label">
-                            {i18n.t('overlay.fabFolderOptionUncategorized')}
-                          </span>
-                          {sessionFolderId === null && <Check size={12} />}
-                        </button>
-                        {flatFolders.map((opt) => {
-                          const active = sessionFolderId === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={active}
-                              data-testid={`cp-fab-folder-opt-${opt.id}`}
-                              className={`cp-fab-folder-opt${
-                                active ? ' cp-fab-folder-opt--active' : ''
-                              }`}
-                              onClick={() => {
-                                actions.onSelectSessionFolder?.(opt.id);
-                                setFolderMenuOpen(false);
-                              }}
-                            >
-                              <Folder size={12} />
-                              <span className="cp-fab-folder-opt-label">
-                                {opt.label}
-                              </span>
-                              {active && <Check size={12} />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-              <button
-                type="button"
-                className="cp-fab-collapse-btn"
-                title={i18n.t('overlay.fabCollapseTitle')}
-                aria-label={i18n.t('overlay.fabCollapseAria')}
-                onClick={() => {
-                  setFolderMenuOpen(false);
-                  setFabCollapsed(true);
+                <span className="cp-fab-folder-name">{sessionFolderLabel}</span>
+                <ChevronDown size={11} />
+              </span>
+              <select
+                className="cp-fab-folder-select"
+                data-testid="cp-fab-folder-select"
+                aria-label={i18n.t('overlay.fabFolderSelectAria')}
+                value={selectedSessionFolder ? selectedSessionFolder.id : ''}
+                onFocus={() => {
+                  setFolderSelectFocused(true);
+                  actions.onRefreshFolders?.();
+                }}
+                onBlur={() => setFolderSelectFocused(false)}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  actions.onSelectSessionFolder?.(value === '' ? undefined : value);
+                  event.currentTarget.blur();
                 }}
               >
-                <ChevronLeft size={14} />
-              </button>
-            </>
+                <option value="">{autoFolderOptionLabel}</option>
+                {flatFolders.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </div>
       )}

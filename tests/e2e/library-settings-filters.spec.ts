@@ -12,7 +12,8 @@ interface SeedItemInput {
     | 'xiaohongshu'
     | 'zhihu'
     | 'youtube'
-    | 'twitter';
+    | 'twitter'
+    | 'xvideos';
   sourceId: string;
   kind: 'video' | 'gallery' | 'image' | 'article';
   title: string;
@@ -370,6 +371,15 @@ test.describe('CollectPlus 控制台设置页、媒体类型与平台筛选验�
       name: '来源平台筛选',
     });
 
+    // 仅展示有内容的 6 个平台 +「全部」；不足 7 个时不出现省略号
+    await expect(platformGroup.getByRole('button')).toHaveCount(7);
+    await expect(
+      platformGroup.getByRole('button', { name: /展开其余/ }),
+    ).toHaveCount(0);
+    await expect(
+      platformGroup.getByRole('button', { name: 'V2EX', exact: true }),
+    ).toHaveCount(0);
+
     const platformChecks: Array<{ label: string; expectedTitle: string }> = [
       { label: '抖音', expectedTitle: '抖音短视频样本' },
       { label: 'B站', expectedTitle: 'B站教程视频样本' },
@@ -430,7 +440,7 @@ test.describe('CollectPlus 控制台设置页、媒体类型与平台筛选验�
     expect(pageErrors).toEqual([]);
   });
 
-  test('NSFW 内容过滤开关默认关闭，开启后隐藏 NSFW 标签与 pornhub/xvideos 来源条目', async ({
+  test('NSFW 内容过滤开关默认开启，隐藏 NSFW 标签、色情网站来源条目与侧边栏色情平台标签', async ({
     context,
     extensionUrl,
     pageErrors,
@@ -487,6 +497,18 @@ test.describe('CollectPlus 控制台设置页、媒体类型与平台筛选验�
         totalSizeBytes: 1024,
         sourceUrl: 'https://notxvideos.com/x',
       }),
+      buildSeedRecord({
+        id: '01JNSFWITEM000000000000005',
+        platform: 'xvideos',
+        sourceId: 'nsfw-platform',
+        kind: 'video',
+        title: '色情平台条目',
+        description: '平台',
+        authorName: '作者E',
+        collectedAt: now - 5000,
+        totalSizeBytes: 1024,
+        sourceUrl: 'https://www.xvideos.com/video.abc/demo',
+      }),
     ];
 
     await libraryPage.evaluate(async (records) => {
@@ -513,29 +535,49 @@ test.describe('CollectPlus 控制台设置页、媒体类型与平台筛选验�
     }, seedItems);
 
     await libraryPage.reload();
-    await expect(libraryPage.locator('article')).toHaveCount(4);
+    const platformGroup = libraryPage.getByRole('group', {
+      name: '来源平台筛选',
+    });
+    const xvideosChip = platformGroup.getByRole('button', {
+      name: 'XVideos',
+      exact: true,
+    });
 
-    await libraryPage.getByRole('button', { name: '设置', exact: true }).click();
-    const nsfwSwitch = libraryPage.getByRole('switch', { name: 'NSFW 内容过滤' });
-    await expect(nsfwSwitch).toHaveAttribute('aria-checked', 'false');
-    await nsfwSwitch.click();
-    await expect(nsfwSwitch).toHaveAttribute('aria-checked', 'true');
-
-    await libraryPage.getByRole('button', { name: '全部收藏' }).first().click();
+    // 默认开启：隐藏 NSFW 条目与色情平台标签
     await expect(libraryPage.locator('article')).toHaveCount(2);
     await expect(libraryPage.getByText('普通安全条目')).toBeVisible();
     await expect(libraryPage.getByText('相似域名条目')).toBeVisible();
     await expect(libraryPage.getByText('带标签条目')).toHaveCount(0);
     await expect(libraryPage.getByText('域名来源条目')).toHaveCount(0);
+    await expect(libraryPage.getByText('色情平台条目')).toHaveCount(0);
+    await expect(xvideosChip).toHaveCount(0);
 
-    // 刷新后偏好持久化，关闭后全部恢复
-    await libraryPage.reload();
-    await expect(libraryPage.locator('article')).toHaveCount(2);
     await libraryPage.getByRole('button', { name: '设置', exact: true }).click();
+    const nsfwSwitch = libraryPage.getByRole('switch', { name: 'NSFW 内容过滤' });
+    await expect(nsfwSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect(
+      libraryPage.getByText('隐藏来自色情网站或带有 NSFW 标签的内容'),
+    ).toBeVisible();
     await nsfwSwitch.click();
     await expect(nsfwSwitch).toHaveAttribute('aria-checked', 'false');
+
+    // 关闭后全部恢复，色情平台标签重新出现；选中后再开启过滤会回退到「全部」
     await libraryPage.getByRole('button', { name: '全部收藏' }).first().click();
-    await expect(libraryPage.locator('article')).toHaveCount(4);
+    await expect(libraryPage.locator('article')).toHaveCount(5);
+    await xvideosChip.click();
+    await expect(libraryPage.locator('article')).toHaveCount(1);
+
+    await libraryPage.getByRole('button', { name: '设置', exact: true }).click();
+    await nsfwSwitch.click();
+    await expect(nsfwSwitch).toHaveAttribute('aria-checked', 'true');
+    await libraryPage.getByRole('button', { name: '全部收藏' }).first().click();
+    await expect(xvideosChip).toHaveCount(0);
+    await expect(libraryPage.locator('article')).toHaveCount(2);
+
+    // 刷新后偏好持久化
+    await libraryPage.reload();
+    await expect(libraryPage.locator('article')).toHaveCount(2);
+    await expect(xvideosChip).toHaveCount(0);
 
     expect(pageErrors).toEqual([]);
   });

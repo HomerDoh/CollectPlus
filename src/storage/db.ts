@@ -101,7 +101,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   autoSyncOnLibraryOpen: true,
   floatingButtonEnabled: true,
   nativeCollectToastEnabled: true,
-  nsfwFilterEnabled: false,
+  nsfwFilterEnabled: true,
   autoSyncAllCollections: false,
   syncUncollectToPlugin: false,
   skipOversizedVideoAutoSave: false,

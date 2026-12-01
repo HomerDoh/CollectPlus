@@ -70,7 +70,7 @@ test.describe('CollectPlus 扩展启动与核心页面冒烟测试', () => {
     await expect(
       libraryPage.getByPlaceholder('全文检索标题、正文、作者、标签、备注...'),
     ).toBeVisible();
-    await expect(libraryPage.getByText('还没有收藏任何作品')).toBeVisible();
+    await expect(libraryPage.getByText('收藏库还是空的')).toBeVisible();
 
     expect(pageErrors).toEqual([]);
   });
@@ -138,8 +138,15 @@ test.describe('CollectPlus 扩展启动与核心页面冒烟测试', () => {
       reopenedPopup.getByRole('heading', { name: 'CollectPlus' }),
     ).toBeVisible();
     await expect(
-      reopenedPopup.getByText('当前页面暂不支持采集'),
-    ).toBeVisible();
+      reopenedPopup.getByTestId('popup-primary-action-btn'),
+    ).toHaveText('不支持当前页面');
+    await expect(
+      reopenedPopup.getByTestId('popup-primary-action-btn'),
+    ).toBeDisabled();
+    await expect(
+      reopenedPopup.getByTestId('popup-folder-select'),
+    ).toBeDisabled();
+    await expect(reopenedPopup.getByTestId('popup-ready-status')).toHaveCount(0);
     await expect(reopenedPopup.getByTestId('popup-vault-hint')).toHaveCount(0);
     await expect(reopenedPopup.getByTestId('popup-pin-hint')).toHaveCount(0);
 

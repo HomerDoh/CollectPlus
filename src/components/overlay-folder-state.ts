@@ -2,6 +2,7 @@
  * Content Script 共享前置目标文件夹状态控制器：
  * - 从后台拉取最新文件夹树与自动分类开关；
  * - 维护当前页面会话级前置锁定目录（undefined = 自动分类，null = 显式未分类，string = 指定目录）；
+ * - 预测当前页面作品的自动分类目标文件夹，供悬浮图标下拉框首项展示；
  * - 响应 `CONTENT_FOLDERS_UPDATED` / `CONTENT_PREFERENCES_UPDATED` 热更新，并提供 5 秒原生收藏 Toast 的分类预演。
  */
 
@@ -38,6 +39,10 @@ export interface OverlayFolderController {
   previewFolderForPayload: (
     payload: CapturedPayload,
   ) => Promise<PreviewFolderResult | null>;
+  /** 探测当前页面作品并预演自动分类，结果写入快照 `autoFolderPreviewName` */
+  refreshAutoFolderPreview: (
+    loadPayload: () => Promise<CapturedPayload | null>,
+  ) => Promise<void>;
 }
 
 export function createOverlayFolderController(
@@ -135,6 +140,30 @@ export function createOverlayFolderController(
     return null;
   };
 
+  let previewInFlight = false;
+  const refreshAutoFolderPreview = async (
+    loadPayload: () => Promise<CapturedPayload | null>,
+  ): Promise<void> => {
+    if (previewInFlight) {
+      return;
+    }
+    previewInFlight = true;
+    try {
+      const payload = await loadPayload();
+      const preview = payload ? await previewFolderForPayload(payload) : null;
+      const autoFolderPreviewName = preview?.folderName ?? null;
+      updateState((prev) =>
+        prev.autoFolderPreviewName === autoFolderPreviewName
+          ? prev
+          : { ...prev, autoFolderPreviewName },
+      );
+    } catch {
+      // 探测失败时保持上一次预测结果
+    } finally {
+      previewInFlight = false;
+    }
+  };
+
   return {
     refreshFolders,
     applyFoldersSnapshot,
@@ -143,5 +172,6 @@ export function createOverlayFolderController(
     getSessionFolderId: () => sessionFolderId,
     resolveFolderForCapture,
     previewFolderForPayload,
+    refreshAutoFolderPreview,
   };
 }

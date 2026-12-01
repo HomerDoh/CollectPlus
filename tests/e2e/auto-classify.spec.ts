@@ -102,13 +102,19 @@ test.describe('CollectPlus 前置手动指定文件夹与本地高准确率自�
         .toBe(true);
 
       const fabFolderBtn = douyinPage.getByTestId('cp-fab-folder-btn');
+      const fabFolderSelect = douyinPage.getByTestId('cp-fab-folder-select');
+      // 悬浮图标默认仅显示 ICON，悬停后才展开出目录选择按钮
+      await douyinPage.getByTestId('cp-fab-wrap').hover();
       await expect(fabFolderBtn).toBeVisible();
-      await fabFolderBtn.click();
-      const fabPopover = douyinPage.getByTestId('cp-fab-folder-popover');
-      await expect(fabPopover).toBeVisible();
-      await douyinPage
-        .getByTestId(`cp-fab-folder-opt-${photoFolderId}`)
-        .click();
+      await expect(fabFolderBtn).toHaveText('自动分类');
+      // 原生下拉：首项为自动分类预测，其余仅为用户文件夹，不再包含「未分类」手动项
+      await expect(fabFolderSelect.locator('option').first()).toHaveText(
+        /^自动分类（.+）$/,
+      );
+      await expect(
+        fabFolderSelect.locator('option', { hasText: '手动指定' }),
+      ).toHaveCount(0);
+      await fabFolderSelect.selectOption(photoFolderId);
       await expect(fabFolderBtn).toContainText('摄影');
 
       await douyinPage.locator('button.cp-fab-btn').click();

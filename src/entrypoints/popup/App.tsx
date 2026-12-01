@@ -7,14 +7,9 @@ import {
   Loader2,
   Pin,
 } from 'lucide-react';
-import { getAllSiteAdapters } from '@/adapters/registry.ts';
 import { BrandLogo } from '@/components/BrandLogo.tsx';
 import { flattenFolderOptions } from '@/components/folder-options.ts';
-import {
-  i18n,
-  translateOptionalKey,
-  useI18nLocale,
-} from '@/i18n/index.ts';
+import { i18n, useI18nLocale } from '@/i18n/index.ts';
 import { useTheme } from '@/theme/index.ts';
 import { sendToBackground } from '@/types/messages.ts';
 import {
@@ -387,13 +382,17 @@ export default function App() {
   const isActionBusy = captureFeedback.state === 'loading';
   const isCollected = tabContext.isCollected && Boolean(tabContext.collectedItemId);
 
-  const primaryActionLabel = isActionBusy
-    ? captureFeedback.action === 'uncollect'
-      ? i18n.t('popup.uncollecting')
-      : i18n.t('popup.capturing')
-    : isCollected
-      ? i18n.t('popup.uncollectCurrent')
-      : i18n.t('popup.captureCurrentWithShortcut');
+  const isPageSupported = Boolean(summary?.supportedPlatform);
+
+  const primaryActionLabel = !isPageSupported
+    ? i18n.t('popup.unsupportedPageBtn')
+    : isActionBusy
+      ? captureFeedback.action === 'uncollect'
+        ? i18n.t('popup.uncollecting')
+        : i18n.t('popup.capturing')
+      : isCollected
+        ? i18n.t('popup.uncollectCurrent')
+        : i18n.t('popup.captureCurrentWithShortcut');
 
   return (
     <main className="flex w-[350px] flex-col gap-3 bg-[var(--cp-canvas)] p-3.5 text-[var(--cp-text)]">
@@ -493,20 +492,22 @@ export default function App() {
               {i18n.t('popup.statusLoadFailed', { error: summaryError })}
             </span>
           </div>
-        ) : summary?.supportedPlatform ? (
+        ) : (
           <div className="flex flex-col gap-2.5">
-            <div className="flex items-center gap-2">
-              <span className="relative flex h-2.5 w-2.5 shrink-0">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
-              </span>
-              <p
-                data-testid="popup-ready-status"
-                className="truncate text-xs font-medium text-emerald-700 dark:text-emerald-300"
-              >
-                {getPlatformReadyText(summary)}
-              </p>
-            </div>
+            {summary && isPageSupported && (
+              <div className="flex items-center gap-2">
+                <span className="relative flex h-2.5 w-2.5 shrink-0">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                </span>
+                <p
+                  data-testid="popup-ready-status"
+                  className="truncate text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                >
+                  {getPlatformReadyText(summary)}
+                </p>
+              </div>
+            )}
 
             <div className="flex items-center gap-2">
               <label
@@ -520,8 +521,8 @@ export default function App() {
                 data-testid="popup-folder-select"
                 value={selectedFolderValue}
                 onChange={(e) => setSelectedFolderValue(e.target.value)}
-                disabled={isActionBusy}
-                className="min-w-0 flex-1 rounded border border-[var(--cp-border)] bg-[var(--cp-canvas)] px-2 py-1 text-[11px] font-medium text-[var(--cp-text)] transition hover:border-[var(--cp-border-strong)] focus:border-[var(--cp-accent)] focus:outline-none"
+                disabled={isActionBusy || !isPageSupported}
+                className="min-w-0 flex-1 rounded border border-[var(--cp-border)] bg-[var(--cp-canvas)] px-2 py-1 text-[11px] font-medium text-[var(--cp-text)] transition hover:border-[var(--cp-border-strong)] focus:border-[var(--cp-accent)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
               >
                 <option value="__auto__">
                   {tabContext.predictedFolderName
@@ -542,7 +543,7 @@ export default function App() {
               type="button"
               data-testid="popup-primary-action-btn"
               onClick={handlePrimaryAction}
-              disabled={isActionBusy}
+              disabled={isActionBusy || !isPageSupported}
               className={
                 isCollected
                   ? 'flex w-full items-center justify-center rounded border border-[var(--cp-border-strong)] bg-[var(--cp-canvas)] px-3.5 py-2.5 text-xs font-semibold text-[var(--cp-text)] transition hover:border-rose-400 hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-65 dark:hover:border-rose-700 dark:hover:bg-rose-950/60 dark:hover:text-rose-300'
@@ -565,38 +566,6 @@ export default function App() {
                 <span>{captureFeedback.message}</span>
               </div>
             )}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <div className="flex items-start gap-2">
-              <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[var(--cp-border-strong)]" />
-              <p className="text-xs leading-relaxed text-[var(--cp-text-secondary)]">
-                {i18n.t('popup.unsupportedPageDesc')}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              {getAllSiteAdapters()
-                .filter((adapter) => Boolean(adapter.uiMeta?.entryUrl))
-                .slice(0, 6)
-                .map((adapter) => {
-                  const labelKey =
-                    adapter.uiMeta?.i18nNameKey ?? `platform.${adapter.id}`;
-                  const label =
-                    translateOptionalKey(labelKey) ?? adapter.displayName;
-                  return (
-                    <a
-                      key={adapter.id}
-                      href={adapter.uiMeta?.entryUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex w-fit items-center gap-1 text-[11px] font-medium text-[var(--cp-accent)] hover:text-[var(--cp-accent-hover)] hover:underline"
-                    >
-                      <span>{label}</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  );
-                })}
-            </div>
           </div>
         )}
       </section>
