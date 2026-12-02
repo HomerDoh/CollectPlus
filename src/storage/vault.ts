@@ -96,6 +96,7 @@ export const VAULT_CONFIG_FILENAME = '.collect-vault.json';
 export const TAXONOMY_FILENAME = 'taxonomy.json';
 export const ITEMS_DIRNAME = 'items';
 export const TRASH_DIRNAME = '.trash';
+export const AUTO_VAULT_SUBDIR_NAME = 'CollectPlus';
 
 export const VAULT_MANAGED_ENTRIES = [
   VAULT_README_FILENAME,
@@ -274,6 +275,10 @@ export interface RebuildSummary {
 
 function isNotFoundError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'NotFoundError';
+}
+
+function isTypeMismatchError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'TypeMismatchError';
 }
 
 function isNameNotAllowedError(error: unknown): boolean {
@@ -461,23 +466,13 @@ async function isSameDirectoryHandle(
   return false;
 }
 
-async function isNestedDirectoryHandle(
-  a: FileSystemDirectoryHandle,
-  b: FileSystemDirectoryHandle,
+async function isDescendantDirectoryHandle(
+  ancestor: FileSystemDirectoryHandle,
+  descendant: FileSystemDirectoryHandle,
 ): Promise<boolean> {
   try {
-    if (typeof a.resolve === 'function') {
-      const resolved = await a.resolve(b);
-      if (resolved !== null && resolved.length > 0) {
-        return true;
-      }
-    }
-  } catch {
-    // 忽略
-  }
-  try {
-    if (typeof b.resolve === 'function') {
-      const resolved = await b.resolve(a);
+    if (typeof ancestor.resolve === 'function') {
+      const resolved = await ancestor.resolve(descendant);
       if (resolved !== null && resolved.length > 0) {
         return true;
       }
@@ -486,6 +481,16 @@ async function isNestedDirectoryHandle(
     // 忽略
   }
   return false;
+}
+
+async function isNestedDirectoryHandle(
+  a: FileSystemDirectoryHandle,
+  b: FileSystemDirectoryHandle,
+): Promise<boolean> {
+  return (
+    (await isDescendantDirectoryHandle(a, b)) ||
+    (await isDescendantDirectoryHandle(b, a))
+  );
 }
 
 /** 检测已绑定目录在磁盘上是否仍然存在 */
@@ -601,8 +606,9 @@ export async function inspectVaultDirectory(
 }
 
 /**
- * 弹出系统目录选择器并只读校验目标目录合法性：
- * 拦截磁盘根目录、非空未初始化文件夹，以及与当前目录相同或父子嵌套的目录。
+ * 弹出系统目录选择器并校验目标目录合法性：
+ * - 拦截磁盘根目录以及与当前同步目录相同或父子嵌套的目录；
+ * - 若所选目录非空且未被初始化，自动在其下使用/新建 `CollectPlus` 子目录作为同步文件夹。
  */
 export async function pickAndValidateVaultDirectory(
   currentHandle?: FileSystemDirectoryHandle | null,
@@ -621,8 +627,8 @@ export async function pickAndValidateVaultDirectory(
 
   let handle: FileSystemDirectoryHandle;
   try {
+    // 省略 id，避免浏览器记住上次选中的目录并在切换目录时覆盖 startIn='documents'
     handle = await window.showDirectoryPicker({
-      id: 'collect-plus-vault',
       mode: 'readwrite',
       startIn: 'documents',
     });
@@ -640,24 +646,104 @@ export async function pickAndValidateVaultDirectory(
     );
   }
 
-  if (currentHandle) {
-    if (await isSameDirectoryHandle(currentHandle, handle)) {
-      throw new VaultDirectoryValidationError('same_directory', handle.name);
-    }
-    if (await isNestedDirectoryHandle(currentHandle, handle)) {
-      throw new VaultDirectoryValidationError('nested_directory', handle.name);
-    }
-  }
-
   const inspection = await inspectVaultDirectory(handle);
   if (inspection.kind === 'disk_root') {
     throw new VaultDirectoryValidationError('disk_root', handle.name);
   }
+
+  let targetHandle = handle;
+  let targetInspection: ValidVaultDirectoryInspection;
+
   if (inspection.kind === 'non_empty') {
-    throw new VaultDirectoryValidationError('non_empty', handle.name);
+    // 在新建子目录前先拦截与当前目录相同或位于其内部的情况，避免在原同步目录内误建文件夹
+    if (currentHandle) {
+      if (await isSameDirectoryHandle(currentHandle, handle)) {
+        throw new VaultDirectoryValidationError('same_directory', handle.name);
+      }
+      if (await isDescendantDirectoryHandle(currentHandle, handle)) {
+        throw new VaultDirectoryValidationError('nested_directory', handle.name);
+      }
+    }
+
+    let existingSubHandle: FileSystemDirectoryHandle | null = null;
+    try {
+      existingSubHandle = await handle.getDirectoryHandle(
+        AUTO_VAULT_SUBDIR_NAME,
+        { create: false },
+      );
+    } catch (error) {
+      if (isTypeMismatchError(error)) {
+        throw new VaultDirectoryValidationError(
+          'non_empty',
+          `${handle.name}/${AUTO_VAULT_SUBDIR_NAME}`,
+          error,
+        );
+      }
+      if (!isNotFoundError(error)) {
+        throw error;
+      }
+    }
+
+    if (existingSubHandle) {
+      if (currentHandle) {
+        if (await isSameDirectoryHandle(currentHandle, existingSubHandle)) {
+          throw new VaultDirectoryValidationError(
+            'same_directory',
+            existingSubHandle.name,
+          );
+        }
+        if (await isNestedDirectoryHandle(currentHandle, existingSubHandle)) {
+          throw new VaultDirectoryValidationError(
+            'nested_directory',
+            existingSubHandle.name,
+          );
+        }
+      }
+
+      const subInspection = await inspectVaultDirectory(existingSubHandle);
+      if (subInspection.kind === 'disk_root') {
+        throw new VaultDirectoryValidationError(
+          'disk_root',
+          existingSubHandle.name,
+        );
+      }
+      if (subInspection.kind === 'non_empty') {
+        throw new VaultDirectoryValidationError(
+          'non_empty',
+          `${handle.name}/${AUTO_VAULT_SUBDIR_NAME}`,
+        );
+      }
+      targetHandle = existingSubHandle;
+      targetInspection = subInspection;
+    } else {
+      try {
+        targetHandle = await handle.getDirectoryHandle(AUTO_VAULT_SUBDIR_NAME, {
+          create: true,
+        });
+      } catch (error) {
+        if (isFilesystemWriteDeniedError(error)) {
+          throw new VaultFilesystemPermissionError(
+            handle.name || AUTO_VAULT_SUBDIR_NAME,
+            error,
+          );
+        }
+        throw error;
+      }
+      targetInspection = { kind: 'empty' };
+    }
+  } else {
+    if (currentHandle) {
+      if (await isSameDirectoryHandle(currentHandle, handle)) {
+        throw new VaultDirectoryValidationError('same_directory', handle.name);
+      }
+      if (await isNestedDirectoryHandle(currentHandle, handle)) {
+        throw new VaultDirectoryValidationError('nested_directory', handle.name);
+      }
+    }
+    targetInspection = inspection;
   }
 
-  return { handle, inspection };
+  return { handle: targetHandle, inspection: targetInspection };
 }
 
 /** 初始化并持久化已校验通过的 CollectVault 目录句柄与配置到 IndexedDB */

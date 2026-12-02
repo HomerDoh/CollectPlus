@@ -603,10 +603,11 @@ test.describe('CollectPlus 核心基本功能全量 E2E 验证', () => {
 
     const pickerCalls = await libraryPage.evaluate(() => {
       const win = window as unknown as {
-        __pickerCalls?: Array<{ startIn?: unknown; mode?: string }>;
+        __pickerCalls?: Array<{ id?: string; startIn?: unknown; mode?: string }>;
       };
       return win.__pickerCalls ?? [];
     });
+    expect(pickerCalls[0]?.id).toBeUndefined();
     expect(pickerCalls[0]?.startIn).toBe('documents');
     expect(pickerCalls[0]?.mode).toBe('readwrite');
 
@@ -615,6 +616,16 @@ test.describe('CollectPlus 核心基本功能全量 E2E 验证', () => {
     await expect(vaultSection.getByText('已授权就绪')).toBeVisible();
     await expect(helpLink).toBeHidden();
     await expect(syncStatusBtn).toContainText('同步中');
+
+    const updatedPickerCalls = await libraryPage.evaluate(() => {
+      const win = window as unknown as {
+        __pickerCalls?: Array<{ id?: string; startIn?: unknown; mode?: string }>;
+      };
+      return win.__pickerCalls ?? [];
+    });
+    expect(updatedPickerCalls[1]?.id).toBeUndefined();
+    expect(updatedPickerCalls[1]?.startIn).toBe('documents');
+    expect(updatedPickerCalls[1]?.mode).toBe('readwrite');
 
     expect(pageErrors).toEqual([]);
   });

@@ -178,12 +178,27 @@ async function installPickerQueue(
   >,
 ): Promise<void> {
   await page.evaluate((queue) => {
+    interface PickerCallRecord {
+      id?: string;
+      mode?: string;
+      startIn?: unknown;
+    }
+
     const win = window as unknown as {
-      showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
+      __pickerCalls?: PickerCallRecord[];
+      showDirectoryPicker?: (
+        options?: PickerCallRecord,
+      ) => Promise<FileSystemDirectoryHandle>;
     };
+    win.__pickerCalls = [];
     let cursor = 0;
 
-    win.showDirectoryPicker = async () => {
+    win.showDirectoryPicker = async (options?: PickerCallRecord) => {
+      win.__pickerCalls?.push({
+        id: options?.id,
+        mode: options?.mode,
+        startIn: options?.startIn,
+      });
       const next = queue[cursor];
       cursor += 1;
       if (!next) {
@@ -219,18 +234,20 @@ async function installPickerQueue(
 
 async function listTopLevelNamesInOpfsDir(
   page: import('@playwright/test').Page,
-  dirName: string,
+  dirPath: string,
 ): Promise<string[]> {
-  return page.evaluate(async (name) => {
-    const opfsRoot = await navigator.storage.getDirectory();
-    const dir = await opfsRoot.getDirectoryHandle(name, { create: false });
+  return page.evaluate(async (pathStr) => {
+    let dir = await navigator.storage.getDirectory();
+    for (const seg of pathStr.split('/').filter(Boolean)) {
+      dir = await dir.getDirectoryHandle(seg, { create: false });
+    }
     const names: string[] = [];
     for await (const [entryName] of dir.entries()) {
       names.push(entryName);
     }
     names.sort();
     return names;
-  }, dirName);
+  }, dirPath);
 }
 
 async function collectMetaTitlesInOpfsVault(
@@ -277,7 +294,7 @@ async function collectMetaTitlesInOpfsVault(
 }
 
 test.describe('CollectPlus 本地同步目录校验与迁移管理 E2E 验证', () => {
-  test('拒绝磁盘根目录与非空未初始化文件夹（零文件写入），空目录正常绑定', async ({
+  test('拒绝磁盘根目录与非空冲突子目录，非空普通文件夹自动新建 CollectPlus 子目录，空目录直接绑定', async ({
     context,
     extensionUrl,
     pageErrors,
@@ -285,7 +302,10 @@ test.describe('CollectPlus 本地同步目录校验与迁移管理 E2E 验证', 
     const libraryPage = await context.newPage();
     await libraryPage.goto(extensionUrl('library.html'));
 
-    // 预置两个非法目录：1) 含 $RECYCLE.BIN 的模拟卷根 2) 含普通文件的非空目录
+    // 预置三个测试目录：
+    // 1) 含 $RECYCLE.BIN 的模拟卷根
+    // 2) 已存在非空未初始化 CollectPlus 子目录的冲突目录
+    // 3) 模拟用户「文档」目录（含其他子文件夹与文件，无 CollectPlus）
     await libraryPage.evaluate(async () => {
       const opfsRoot = await navigator.storage.getDirectory();
 
@@ -295,9 +315,25 @@ test.describe('CollectPlus 本地同步目录校验与迁移管理 E2E 验证', 
       );
       await fakeVolumeRoot.getDirectoryHandle('$RECYCLE.BIN', { create: true });
 
-      const userDocs = await opfsRoot.getDirectoryHandle('UserNonEmptyFolder', {
+      const conflictParent = await opfsRoot.getDirectoryHandle(
+        'UserDocsWithConflict',
+        { create: true },
+      );
+      const conflictSub = await conflictParent.getDirectoryHandle(
+        'CollectPlus',
+        { create: true },
+      );
+      const conflictNote = await conflictSub.getFileHandle('unrelated.txt', {
         create: true,
       });
+      const conflictWritable = await conflictNote.createWritable();
+      await conflictWritable.write('unrelated content');
+      await conflictWritable.close();
+
+      const userDocs = await opfsRoot.getDirectoryHandle('UserDocuments', {
+        create: true,
+      });
+      await userDocs.getDirectoryHandle('OtherProjects', { create: true });
       const noteHandle = await userDocs.getFileHandle('notes.txt', {
         create: true,
       });
@@ -315,7 +351,9 @@ test.describe('CollectPlus 本地同步目录校验与迁移管理 E2E 验证', 
       { kind: 'mock_root', name: '/' },
       { kind: 'security_error' },
       { kind: 'opfs', dirName: 'MountedVolume', create: false },
-      { kind: 'opfs', dirName: 'UserNonEmptyFolder', create: false },
+      { kind: 'opfs', dirName: 'UserDocsWithConflict', create: false },
+      { kind: 'opfs', dirName: 'UserDocuments', create: false },
+      { kind: 'opfs', dirName: 'UserDocuments', create: false },
       { kind: 'opfs', dirName: 'CleanVault', create: true },
     ]);
 
@@ -353,20 +391,55 @@ test.describe('CollectPlus 本地同步目录校验与迁移管理 E2E 验证', 
       await listTopLevelNamesInOpfsDir(libraryPage, 'MountedVolume'),
     ).toEqual(['$RECYCLE.BIN']);
 
-    // 5. 非空未初始化文件夹 -> 拒绝且零污染
+    // 5. 非空目录下已存在未初始化的非空 CollectPlus 子目录 -> 拒绝且零污染
     await pickButton.click();
     await expect(
-      vaultSection.getByText(/不为空且未被 CollectPlus 初始化/),
+      vaultSection.getByText(/UserDocsWithConflict\/CollectPlus.*不为空且未被 CollectPlus 初始化/),
     ).toBeVisible();
     await expect(vaultSection.getByText('尚未绑定')).toBeVisible();
     expect(
-      await listTopLevelNamesInOpfsDir(libraryPage, 'UserNonEmptyFolder'),
-    ).toEqual(['notes.txt']);
+      await listTopLevelNamesInOpfsDir(
+        libraryPage,
+        'UserDocsWithConflict/CollectPlus',
+      ),
+    ).toEqual(['unrelated.txt']);
 
-    // 6. 选择空目录 CleanVault -> 成功绑定并初始化结构
+    // 6. 选择含其他文件夹的普通非空目录 UserDocuments -> 自动在其下新建 CollectPlus 子目录并初始化
     await vaultSection.getByRole('button', { name: '重新选择目录' }).click();
     await expect(vaultSection.getByText('已授权就绪')).toBeVisible();
-    await expect(vaultSection.getByText('CleanVault')).toBeVisible();
+    await expect(
+      vaultSection.locator('code', { hasText: 'CollectPlus' }),
+    ).toBeVisible();
+    expect(
+      await listTopLevelNamesInOpfsDir(libraryPage, 'UserDocuments'),
+    ).toEqual(['CollectPlus', 'OtherProjects', 'notes.txt']);
+    expect(
+      await listTopLevelNamesInOpfsDir(
+        libraryPage,
+        'UserDocuments/CollectPlus',
+      ),
+    ).toEqual([
+      '.collect-vault.json',
+      '.trash',
+      'README.txt',
+      'items',
+      'taxonomy.json',
+    ]);
+
+    // 7. 已绑定 UserDocuments/CollectPlus 后再次点击切换并选择 UserDocuments -> 识别为同一目录并拦截
+    await vaultSection.getByRole('button', { name: '切换本地目录' }).click();
+    await expect(
+      vaultSection.getByText(/与当前本地同步目录相同，无需切换/),
+    ).toBeVisible();
+
+    // 8. 切换到空目录 CleanVault -> 直接使用 CleanVault 本身（不再套一层 CollectPlus）
+    await vaultSection.getByRole('button', { name: '切换本地目录' }).click();
+    await expect(
+      vaultSection.getByText(/目录迁移完成：已将\s*CollectPlus\s*切换至\s*CleanVault/),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      vaultSection.locator('code', { hasText: 'CleanVault' }),
+    ).toBeVisible();
     expect(await listTopLevelNamesInOpfsDir(libraryPage, 'CleanVault')).toEqual(
       ['.collect-vault.json', '.trash', 'README.txt', 'items', 'taxonomy.json'],
     );
@@ -588,6 +661,19 @@ test.describe('CollectPlus 本地同步目录校验与迁移管理 E2E 验证', 
     await expect(
       vaultSection.locator('code', { hasText: 'VaultNewEmpty' }),
     ).toBeVisible();
+
+    // 首次选择与后续切换目录均应以 documents 为起点且不传 id（防止浏览器记住旧目录覆盖 startIn）
+    const pickerCalls = await libraryPage.evaluate(() => {
+      const win = window as unknown as {
+        __pickerCalls?: Array<{ id?: string; mode?: string; startIn?: unknown }>;
+      };
+      return win.__pickerCalls ?? [];
+    });
+    expect(pickerCalls).toEqual([
+      { id: undefined, mode: 'readwrite', startIn: 'documents' },
+      { id: undefined, mode: 'readwrite', startIn: 'documents' },
+      { id: undefined, mode: 'readwrite', startIn: 'documents' },
+    ]);
 
     // 校验原目录文件已删除、新目录文件完整
     expect(await listTopLevelNamesInOpfsDir(libraryPage, 'VaultOld')).toEqual(
